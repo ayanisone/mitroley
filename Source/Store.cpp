@@ -2,50 +2,44 @@
 
 namespace mt {
 
-juce::String title (GridUnit g) {
+std::string title (GridUnit g) {
     switch (g) {
         case GridUnit::frame: return "1 frame"; case GridUnit::frames5: return "5 frames"; case GridUnit::tenth: return "0.1 second";
-        case GridUnit::quarter: return juce::CharPointer_UTF8 ("\xc2\xbc second"); case GridUnit::half: return juce::CharPointer_UTF8 ("\xc2\xbd second");
+        case GridUnit::quarter: return "\xc2\xbc second"; case GridUnit::half: return "\xc2\xbd second";
         case GridUnit::second: return "1 second"; case GridUnit::beat: return "1 beat";
     }
     return {};
 }
 
 Store::Store() {
-    juce::PropertiesFile::Options o;
-    o.applicationName = "mitroley";
-    o.filenameSuffix = ".settings";
-    o.folderName = "mitroley";
-    o.osxLibrarySubFolder = "Application Support";
-    props = std::make_unique<juce::PropertiesFile> (o);
+    prefs = std::make_unique<Settings> (appDataFolder() / "settings.json");
+    auto& s = *prefs;
+    editMode = (EditMode) (int) s.number ("editMode", (int) EditMode::snap);
+    gridUnit = (GridUnit) (int) s.number ("gridUnit", (int) GridUnit::quarter);
+    showSceneGrid = s.flag ("sceneGrid", true);
+    showTimeGrid = s.flag ("timeGrid", false);
+    sideHidden = s.flag ("sideHidden", false);
+    dock = s.string ("dock", "mixer");
+    browser = s.flag ("browser", false);
+    theme = s.string ("theme", "ember");
+    if (auto f = mixFormatFrom (s.string ("defaultMixFormat"))) project.mixFormat = *f;
 
-    auto& s = *props;
-    editMode = (EditMode) s.getIntValue ("editMode", (int) EditMode::snap);
-    gridUnit = (GridUnit) s.getIntValue ("gridUnit", (int) GridUnit::quarter);
-    showSceneGrid = s.getBoolValue ("sceneGrid", true);
-    showTimeGrid = s.getBoolValue ("timeGrid", false);
-    sideHidden = s.getBoolValue ("sideHidden", false);
-    dock = s.getValue ("dock", "mixer");
-    browser = s.getBoolValue ("browser", false);
-    theme = s.getValue ("theme", "ember");
-    if (auto f = mixFormatFrom (s.getValue ("defaultMixFormat"))) project.mixFormat = *f;
-
-    folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("mitroley").getChildFile ("Untitled");
+    folder = documentsFolder() / "momolay" / "Untitled";
     engineImpl = makeEngine();
     engineImpl->update (project, folder, true);
 }
 
 Store::~Store() {
-    auto& s = *props;
-    s.setValue ("editMode", (int) editMode);
-    s.setValue ("gridUnit", (int) gridUnit);
-    s.setValue ("sceneGrid", showSceneGrid);
-    s.setValue ("timeGrid", showTimeGrid);
-    s.setValue ("sideHidden", sideHidden);
-    s.setValue ("dock", dock);
-    s.setValue ("browser", browser);
-    s.setValue ("theme", theme);
-    s.saveIfNeeded();
+    auto& s = *prefs;
+    s.set ("editMode", (int) editMode);
+    s.set ("gridUnit", (int) gridUnit);
+    s.set ("sceneGrid", showSceneGrid);
+    s.set ("timeGrid", showTimeGrid);
+    s.set ("sideHidden", sideHidden);
+    s.set ("dock", dock);
+    s.set ("browser", browser);
+    s.set ("theme", theme);
+    s.save();
     engineImpl->stop();
 }
 
@@ -63,19 +57,19 @@ double Store::gridStep() const {
 }
 
 double Store::rowHeight (const Track& t) const {
-    constexpr double standard = 64;   // Metrics.track
+    constexpr double standard = 62;   // Metrics.track
     return std::min (320.0, std::max (46.0, t.height.value_or (standard) * vzoom));
 }
 
 void Store::toggleSide() {
     if (sideOpen()) { showClaude = false; sideHidden = true; } else sideHidden = false;
-    sendChangeMessage();
+    changed();
 }
 
-void Store::toggleDock (const juce::String& which) {
-    dock = dock == which ? juce::String() : which;
+void Store::toggleDock (const std::string& which) {
+    dock = dock == which ? std::string() : which;
     if (dock == "library" && browser) browser = false;
-    sendChangeMessage();
+    changed();
 }
 
 void Store::undo() {
@@ -83,7 +77,7 @@ void Store::undo() {
     redoStack.push_back (project);
     project = undoStack.back();
     undoStack.pop_back();
-    changed (true);
+    projectChanged (true);
 }
 
 void Store::redo() {
@@ -91,7 +85,7 @@ void Store::redo() {
     undoStack.push_back (project);
     project = redoStack.back();
     redoStack.pop_back();
-    changed (true);
+    projectChanged (true);
 }
 
 void Store::mutate (const std::function<void (Project&)>& change, bool reloadAudio) {
@@ -100,14 +94,14 @@ void Store::mutate (const std::function<void (Project&)>& change, bool reloadAud
     if (undoStack.size() > 200) undoStack.erase (undoStack.begin());
     redoStack.clear();
     change (project);
-    changed (reloadAudio);
+    projectChanged (reloadAudio);
 }
 
 void Store::live (const std::function<void (Project&)>& change) {
     if (! gestureStart) gestureStart = project;
     change (project);
     engineImpl->update (project, folder, false);
-    sendChangeMessage();
+    changed();
 }
 
 void Store::commit() {
@@ -115,22 +109,22 @@ void Store::commit() {
     undoStack.push_back (*gestureStart);
     gestureStart.reset();
     redoStack.clear();
-    changed (true);
+    projectChanged (true);
 }
 
-void Store::changed (bool reloadAudio) {
+void Store::projectChanged (bool reloadAudio) {
     engineImpl->update (project, folder, reloadAudio);
     save();
-    sendChangeMessage();
+    changed();
 }
 
-void Store::say (const juce::String& text, bool error) {
-    toast = Toast { text, error, juce::Time::getMillisecondCounter() };
-    sendChangeMessage();
+void Store::say (const std::string& text, bool error) {
+    toast = Toast { text, error, nowSeconds() };
+    changed();
 }
 
-bool Store::open (const juce::File& f) {
-    juce::String err;
+bool Store::open (const Path& f) {
+    std::string err;
     auto p = loadProject (f, &err);
     if (! p) { say (err, true); return false; }
     engineImpl->stop();
@@ -138,42 +132,49 @@ bool Store::open (const juce::File& f) {
     folder = f;
     undoStack.clear(); redoStack.clear(); gestureStart.reset();
     selection = {};
-    props->setValue ("lastSession", f.getFullPathName());
+    prefs->set ("lastSession", utf8 (f));
     engineImpl->update (project, folder, true);
-    sendChangeMessage();
+    changed();
     return true;
 }
 
 bool Store::save() {
-    if (folder == juce::File()) return false;
-    juce::String err;
-    if (! saveProject (project, folder, &err)) { toast = Toast { err, true, juce::Time::getMillisecondCounter() }; return false; }
+    if (folder.empty()) return false;
+    std::string err;
+    if (! saveProject (project, folder, &err)) { toast = Toast { err, true, nowSeconds() }; return false; }
     return true;
 }
 
-void Store::newSession (const juce::File& f) {
+void Store::newSession (const Path& f) {
     engineImpl->stop();
     project = Project::starter();
-    if (auto fm = mixFormatFrom (props->getValue ("defaultMixFormat"))) project.mixFormat = *fm;
-    project.name = f.getFileNameWithoutExtension();
+    if (auto fm = mixFormatFrom (prefs->string ("defaultMixFormat"))) project.mixFormat = *fm;
+    project.name = utf8 (f.stem());
     folder = f;
     undoStack.clear(); redoStack.clear(); gestureStart.reset();
     selection = {};
     save();
     engineImpl->update (project, folder, true);
-    sendChangeMessage();
+    changed();
 }
 
-juce::File Store::urlFor (const Take& t) const {
-    if (juce::File::isAbsolutePath (t.file)) return juce::File (t.file);
-    return folder.getChildFile (t.file);
+Path Store::urlFor (const Take& t) const {
+    if (isAbsolute (t.file)) return pathFrom (t.file);
+    return folder / pathFrom (t.file);
 }
 
 double Store::playhead() const { return engineImpl->time(); }
-void Store::seek (double t) { engineImpl->seek (std::max (0.0, t)); sendChangeMessage(); }
+void Store::seek (double t) { engineImpl->seek (std::max (0.0, t)); changed(); }
 void Store::togglePlay() {
     if (engineImpl->isPlaying()) engineImpl->stop(); else engineImpl->play (engineImpl->time());
-    sendChangeMessage();
+    changed();
+}
+
+int Store::listen (std::function<void()> f) { listeners[nextToken] = std::move (f); return nextToken++; }
+void Store::unlisten (int token) { listeners.erase (token); }
+void Store::changed() {
+    auto copy = listeners;   // a listener may unlisten while being told
+    for (auto& [token, f] : copy) if (f) f();
 }
 
 } // namespace mt

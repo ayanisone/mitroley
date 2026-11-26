@@ -2,43 +2,42 @@
 
 namespace mt {
 
-Uuid newId() { return juce::Uuid().toDashedString().toUpperCase(); }
 
 // MARK: - Enums
 
 #define MT_ENUM_STRINGS(Type, ...) \
     static const std::vector<std::pair<Type, const char*>>& names##Type() { static const std::vector<std::pair<Type, const char*>> v { __VA_ARGS__ }; return v; } \
-    juce::String toString (Type t) { for (auto& [k, s] : names##Type()) if (k == t) return s; return {}; }
+    std::string toString (Type t) { for (auto& [k, s] : names##Type()) if (k == t) return s; return {}; }
 
 MT_ENUM_STRINGS (TrackKind, { TrackKind::ambience, "ambience" }, { TrackKind::foley, "foley" }, { TrackKind::fx, "fx" }, { TrackKind::music, "music" }, { TrackKind::dialogue, "dialogue" })
-TrackKind trackKindFrom (const juce::String& s) { for (auto& [k, n] : namesTrackKind()) if (s == n) return k; return TrackKind::fx; }
+TrackKind trackKindFrom (const std::string& s) { for (auto& [k, n] : namesTrackKind()) if (s == n) return k; return TrackKind::fx; }
 const std::vector<TrackKind>& allTrackKinds() { static const std::vector<TrackKind> v { TrackKind::ambience, TrackKind::foley, TrackKind::fx, TrackKind::music, TrackKind::dialogue }; return v; }
-juce::String title (TrackKind k) {
+std::string title (TrackKind k) {
     switch (k) { case TrackKind::ambience: return "Ambience"; case TrackKind::foley: return "Foley"; case TrackKind::fx: return "FX";
                  case TrackKind::music: return "Music"; case TrackKind::dialogue: return "Dialogue"; }
     return {};
 }
 
 MT_ENUM_STRINGS (SpaceMode, { SpaceMode::follow, "follow" }, { SpaceMode::fixed, "fixed" }, { SpaceMode::dry, "dry" })
-SpaceMode spaceModeFrom (const juce::String& s) { for (auto& [k, n] : namesSpaceMode()) if (s == n) return k; return SpaceMode::follow; }
-juce::String title (SpaceMode m) {
+SpaceMode spaceModeFrom (const std::string& s) { for (auto& [k, n] : namesSpaceMode()) if (s == n) return k; return SpaceMode::follow; }
+std::string title (SpaceMode m) {
     switch (m) { case SpaceMode::follow: return "Follows scene"; case SpaceMode::fixed: return "Fixed space"; case SpaceMode::dry: return "Dry"; }
     return {};
 }
 
 MT_ENUM_STRINGS (AutoParam, { AutoParam::volume, "volume" }, { AutoParam::highCut, "highCut" }, { AutoParam::lowCut, "lowCut" },
                  { AutoParam::send, "send" }, { AutoParam::x, "x" }, { AutoParam::y, "y" }, { AutoParam::z, "z" })
-std::optional<AutoParam> autoParamFrom (const juce::String& s) { for (auto& [k, n] : namesAutoParam()) if (s == n) return k; return {}; }
+std::optional<AutoParam> autoParamFrom (const std::string& s) { for (auto& [k, n] : namesAutoParam()) if (s == n) return k; return {}; }
 const std::vector<AutoParam>& allAutoParams() { static const std::vector<AutoParam> v { AutoParam::volume, AutoParam::highCut, AutoParam::lowCut, AutoParam::send, AutoParam::x, AutoParam::y, AutoParam::z }; return v; }
-juce::String title (AutoParam p) {
+std::string title (AutoParam p) {
     switch (p) {
         case AutoParam::volume: return "Volume"; case AutoParam::highCut: return "Muffle"; case AutoParam::lowCut: return "Low cut";
-        case AutoParam::send: return "Space amount"; case AutoParam::x: return juce::CharPointer_UTF8 ("Left\xe2\x80\x93Right");
-        case AutoParam::y: return juce::CharPointer_UTF8 ("Back\xe2\x80\x93" "Front"); case AutoParam::z: return "Height";
+        case AutoParam::send: return "Space amount"; case AutoParam::x: return std::string ("Left\xe2\x80\x93Right");
+        case AutoParam::y: return std::string ("Back\xe2\x80\x93" "Front"); case AutoParam::z: return "Height";
     }
     return {};
 }
-juce::Range<double> range (AutoParam p) {
+Range range (AutoParam p) {
     switch (p) {
         case AutoParam::volume: return { -36, 12 }; case AutoParam::highCut: return { 200, 20000 }; case AutoParam::lowCut: return { 20, 2000 };
         case AutoParam::send: return { 0, 1 }; case AutoParam::x: case AutoParam::y: return { -1, 1 }; case AutoParam::z: return { 0, 1 };
@@ -46,33 +45,33 @@ juce::Range<double> range (AutoParam p) {
     return { 0, 1 };
 }
 bool isLog (AutoParam p) { return p == AutoParam::highCut || p == AutoParam::lowCut; }
-juce::String format (AutoParam p, double v) {
+std::string format (AutoParam p, double v) {
     switch (p) {
-        case AutoParam::volume: return juce::String::formatted ("%+.1f dB", v);
-        case AutoParam::highCut: return v >= 19000 ? "Open" : (v >= 1000 ? juce::String::formatted ("%.1f kHz", v / 1000) : juce::String::formatted ("%.0f Hz", v));
-        case AutoParam::lowCut: return v <= 25 ? "Off" : juce::String::formatted ("%.0f Hz", v);
-        case AutoParam::send: return juce::String::formatted ("%.0f%%", v * 100);
-        default: return juce::String::formatted ("%.2f", v);
+        case AutoParam::volume: return fmt ("%+.1f dB", v);
+        case AutoParam::highCut: return v >= 19000 ? "Open" : (v >= 1000 ? fmt ("%.1f kHz", v / 1000) : fmt ("%.0f Hz", v));
+        case AutoParam::lowCut: return v <= 25 ? "Off" : fmt ("%.0f Hz", v);
+        case AutoParam::send: return fmt ("%.0f%%", v * 100);
+        default: return fmt ("%.2f", v);
     }
 }
 double unit (AutoParam p, double v) {
     auto r = range (p);
-    if (isLog (p)) return (std::log (v) - std::log (r.getStart())) / (std::log (r.getEnd()) - std::log (r.getStart()));
-    return (v - r.getStart()) / r.getLength();
+    if (isLog (p)) return (std::log (v) - std::log (r.lo)) / (std::log (r.hi) - std::log (r.lo));
+    return (v - r.lo) / r.length();
 }
 double valueAtUnit (AutoParam p, double u) {
     auto r = range (p);
-    double c = juce::jlimit (0.0, 1.0, u);
-    if (isLog (p)) return std::exp (std::log (r.getStart()) + c * (std::log (r.getEnd()) - std::log (r.getStart())));
-    return r.getStart() + c * r.getLength();
+    double c = clamp (u, 0.0, 1.0);
+    if (isLog (p)) return std::exp (std::log (r.lo) + c * (std::log (r.hi) - std::log (r.lo)));
+    return r.lo + c * r.length();
 }
 
 MT_ENUM_STRINGS (ReverbKind, { ReverbKind::smallRoom, "smallRoom" }, { ReverbKind::mediumRoom, "mediumRoom" }, { ReverbKind::largeRoom, "largeRoom" },
                  { ReverbKind::mediumChamber, "mediumChamber" }, { ReverbKind::largeChamber, "largeChamber" }, { ReverbKind::mediumHall, "mediumHall" },
                  { ReverbKind::largeHall, "largeHall" }, { ReverbKind::plate, "plate" }, { ReverbKind::cathedral, "cathedral" })
-ReverbKind reverbKindFrom (const juce::String& s) { for (auto& [k, n] : namesReverbKind()) if (s == n) return k; return ReverbKind::mediumRoom; }
+ReverbKind reverbKindFrom (const std::string& s) { for (auto& [k, n] : namesReverbKind()) if (s == n) return k; return ReverbKind::mediumRoom; }
 const std::vector<ReverbKind>& allReverbKinds() { static std::vector<ReverbKind> v; if (v.empty()) for (auto& [k, n] : namesReverbKind()) v.push_back (k); return v; }
-juce::String title (ReverbKind k) {
+std::string title (ReverbKind k) {
     switch (k) {
         case ReverbKind::smallRoom: return "Small room"; case ReverbKind::mediumRoom: return "Medium room"; case ReverbKind::largeRoom: return "Large room";
         case ReverbKind::mediumChamber: return "Chamber"; case ReverbKind::largeChamber: return "Large chamber"; case ReverbKind::mediumHall: return "Hall";
@@ -83,8 +82,8 @@ juce::String title (ReverbKind k) {
 
 MT_ENUM_STRINGS (FadeShape, { FadeShape::equalPower, "equalPower" }, { FadeShape::linear, "linear" }, { FadeShape::sCurve, "sCurve" },
                  { FadeShape::slow, "slow" }, { FadeShape::fast, "fast" })
-FadeShape fadeShapeFrom (const juce::String& s) { for (auto& [k, n] : namesFadeShape()) if (s == n) return k; return FadeShape::equalPower; }
-juce::String title (FadeShape s) {
+FadeShape fadeShapeFrom (const std::string& s) { for (auto& [k, n] : namesFadeShape()) if (s == n) return k; return FadeShape::equalPower; }
+std::string title (FadeShape s) {
     switch (s) { case FadeShape::equalPower: return "Equal power"; case FadeShape::linear: return "Linear"; case FadeShape::sCurve: return "S-curve";
                  case FadeShape::slow: return "Slow start"; case FadeShape::fast: return "Fast start"; }
     return {};
@@ -92,14 +91,14 @@ juce::String title (FadeShape s) {
 
 MT_ENUM_STRINGS (EffectKind, { EffectKind::compressor, "compressor" }, { EffectKind::limiter, "limiter" }, { EffectKind::surroundReverb, "surroundReverb" },
                  { EffectKind::trims, "trims" }, { EffectKind::loudness, "loudness" })
-EffectKind effectKindFrom (const juce::String& s) { for (auto& [k, n] : namesEffectKind()) if (s == n) return k; return EffectKind::compressor; }
+EffectKind effectKindFrom (const std::string& s) { for (auto& [k, n] : namesEffectKind()) if (s == n) return k; return EffectKind::compressor; }
 const std::vector<EffectKind>& allEffectKinds() { static const std::vector<EffectKind> v { EffectKind::compressor, EffectKind::limiter, EffectKind::surroundReverb, EffectKind::trims, EffectKind::loudness }; return v; }
-juce::String title (EffectKind k) {
+std::string title (EffectKind k) {
     switch (k) { case EffectKind::compressor: return "Compressor"; case EffectKind::limiter: return "Limiter"; case EffectKind::surroundReverb: return "Surround reverb";
                  case EffectKind::trims: return "Fold-down trims"; case EffectKind::loudness: return "Loudness meter"; }
     return {};
 }
-juce::String detail (EffectKind k) {
+std::string detail (EffectKind k) {
     switch (k) {
         case EffectKind::compressor: return "Evens out levels. Linked across every channel: it listens to the loudest one and turns all of them down together, so the image never moves.";
         case EffectKind::limiter: return "Stops peaks at a true-peak ceiling on every channel, linked the same way. Also holds the 5.1 and stereo fold-downs under the ceiling.";
@@ -121,25 +120,25 @@ const std::vector<EffectParam>& params (EffectKind k) {
                  case EffectKind::trims: return trims; case EffectKind::loudness: return loud; }
     return comp;
 }
-double Effect::value (const juce::String& key) const {
+double Effect::value (const std::string& key) const {
     if (auto it = values.find (key); it != values.end()) return it->second;
     for (auto& p : params (kind)) if (p.key == key) return p.fallback;
     return 0;
 }
 
-juce::String toString (MixFormat f) {
+std::string toString (MixFormat f) {
     switch (f) { case MixFormat::atmos714: return "7.1.4"; case MixFormat::surround51: return "5.1"; case MixFormat::binaural: return "binaural"; case MixFormat::stereo: return "stereo"; }
     return {};
 }
-std::optional<MixFormat> mixFormatFrom (const juce::String& s) {
+std::optional<MixFormat> mixFormatFrom (const std::string& s) {
     for (auto f : { MixFormat::atmos714, MixFormat::surround51, MixFormat::binaural, MixFormat::stereo }) if (toString (f) == s) return f;
     return {};
 }
-juce::String title (MixFormat f) {
+std::string title (MixFormat f) {
     switch (f) { case MixFormat::atmos714: return "7.1.4"; case MixFormat::surround51: return "5.1"; case MixFormat::binaural: return "Binaural"; case MixFormat::stereo: return "Stereo"; }
     return {};
 }
-juce::String detail (MixFormat f) {
+std::string detail (MixFormat f) {
     switch (f) {
         case MixFormat::atmos714: return "Twelve speakers with height. The master every other format is folded from";
         case MixFormat::surround51: return "Six speakers, no height";
@@ -170,9 +169,9 @@ std::vector<double> fold (MixFormat f, std::vector<double> p) {
 }
 
 uint32_t fourCC (const char* s) { return ((uint32_t) (uint8_t) s[0] << 24) | ((uint32_t) (uint8_t) s[1] << 16) | ((uint32_t) (uint8_t) s[2] << 8) | (uint32_t) (uint8_t) s[3]; }
-juce::String fourCCString (uint32_t c) {
+std::string fourCCString (uint32_t c) {
     char s[5] = { (char) (c >> 24), (char) (c >> 16), (char) (c >> 8), (char) c, 0 };
-    return juce::String (s);
+    return std::string (s);
 }
 
 // MARK: - Spaces
@@ -207,9 +206,9 @@ const std::vector<SpaceTemplate>& SpaceTemplate::all() {
     return v;
 }
 
-const SpaceTemplate* SpaceTemplate::named (const juce::String& n) {
-    auto key = n.toLowerCase().removeCharacters (" _");
-    for (auto& t : all()) if (t.name.toLowerCase().removeCharacters (" ") == key) return &t;
+const SpaceTemplate* SpaceTemplate::named (const std::string& n) {
+    auto key = removeChars (lower (n), " _");
+    for (auto& t : all()) if (removeChars (lower (t.name), " ") == key) return &t;
     return nullptr;
 }
 
@@ -331,7 +330,7 @@ void Track::remove (double a, double b) {
             head.duration = a - c.start;
             head.fadeOut = std::min (c.fadeOut, 0.01);
             out.push_back (head);
-            if (c.end() > b) { auto t = tail (c); t.id = newId(); t.raw = juce::var(); out.push_back (t); }
+            if (c.end() > b) { auto t = tail (c); t.id = newId(); t.raw = Json(); out.push_back (t); }
         } else if (c.end() > b) {
             out.push_back (tail (c));
         }
@@ -339,7 +338,7 @@ void Track::remove (double a, double b) {
     clips = out;
 }
 
-juce::String TimelineRow::id() const {
+std::string TimelineRow::id() const {
     if (isGroup) return "g-" + group->id + "-" + first;
     return track->id;
 }
@@ -351,14 +350,14 @@ double Project::extent() const {
     for (auto& t : tracks) for (auto& c : t.clips) m = std::max (m, c.start + c.duration);
     return m;
 }
-std::optional<juce::Range<double>> Project::loopRange() const {
+std::optional<Range> Project::loopRange() const {
     if (! loopStart || ! loopEnd || ! (*loopEnd - *loopStart > 0.05)) return {};
-    return juce::Range<double> (*loopStart, *loopEnd);
+    return Range { *loopStart, *loopEnd };
 }
 
 Project Project::starter() {
     Project p;
-    auto def = juce::String(); // the default format for new sessions lives in the app settings
+    auto def = std::string(); // the default format for new sessions lives in the app settings
     Track a; a.name = "Ambience"; a.kind = TrackKind::ambience;
     Track f; f.name = "Foley"; f.kind = TrackKind::foley; f.spatial = true;
     Track x; x.name = "FX"; x.kind = TrackKind::fx; x.spatial = true;
@@ -371,8 +370,8 @@ const Space* Project::space (const std::optional<Uuid>& id) const {
     for (auto& s : spaces) if (s.id == *id) return &s;
     return nullptr;
 }
-const Space* Project::spaceNamed (const juce::String& n) const {
-    for (auto& s : spaces) if (s.name.equalsIgnoreCase (n)) return &s;
+const Space* Project::spaceNamed (const std::string& n) const {
+    for (auto& s : spaces) if (equalsIgnoringCase (s.name, n)) return &s;
     return nullptr;
 }
 int Project::trackIndex (const Uuid& id) const {
@@ -434,7 +433,7 @@ void Project::tidyGroups() {
 
 // MARK: - Mix maths
 
-static double smoothStep (double x) { double c = juce::jlimit (0.0, 1.0, x); return c * c * (3 - 2 * c); }
+static double smoothStep (double x) { double c = clamp (x, 0.0, 1.0); return c * c * (3 - 2 * c); }
 
 std::optional<double> interpolate (const std::vector<Keyframe>& keys, double t, bool isLogScale) {
     if (keys.empty()) return {};
@@ -477,7 +476,7 @@ TrackMix Project::mix (const Track& track, double t, bool solo) const {
     TrackMix m;
     auto* g = group (track.groupID);
     double db = track.volume + (g ? g->volume : 0) + masterVolume.value_or (0) + interpolate (track.keys (AutoParam::volume), t).value_or (0);
-    double sendAmount = juce::jlimit (0.0, 1.0, interpolate (track.keys (AutoParam::send), t).value_or (track.send));
+    double sendAmount = clamp (interpolate (track.keys (AutoParam::send), t).value_or (track.send), 0.0, 1.0);
     double cut = interpolate (track.keys (AutoParam::highCut), t, true).value_or (track.highCut);
     m.lowCut = interpolate (track.keys (AutoParam::lowCut), t, true).value_or (track.lowCut);
     m.pan = track.spatial ? track.pan : interpolate (track.keys (AutoParam::x), t).value_or (track.pan);
@@ -550,14 +549,14 @@ void Project::setRack (std::vector<Effect> r) {
 
 // MARK: - Formatting
 
-juce::String timecode (double t, double fps) {
+std::string timecode (double t, double fps) {
     int f = (int) std::max (1.0, std::round (fps));
     long long total = (long long) std::floor (std::max (0.0, t) * f);
     int frames = (int) (total % f), secs = (int) ((total / f) % 60), mins = (int) (total / f / 60);
-    return juce::String::formatted ("%02d:%02d:%02d", mins, secs, frames);
+    return fmt ("%02d:%02d:%02d", mins, secs, frames);
 }
-juce::String shortTime (double t) {
-    return t < 60 ? juce::String::formatted ("%.2fs", t) : juce::String::formatted ("%d:%05.2f", (int) t / 60, std::fmod (t, 60.0));
+std::string shortTime (double t) {
+    return t < 60 ? fmt ("%.2fs", t) : fmt ("%d:%05.2f", (int) t / 60, std::fmod (t, 60.0));
 }
 
 } // namespace mt

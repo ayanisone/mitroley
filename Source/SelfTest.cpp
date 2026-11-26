@@ -1,34 +1,47 @@
 #include "SelfTest.h"
 #include "Model/Model.h"
-#include <iostream>
+#include <cstdio>
 
 namespace mt::SelfTest {
 
-int run (const juce::String& folder) {
+int run (const std::string& folder) {
     int failures = 0;
-    auto check = [&] (const juce::String& name, bool ok, const juce::String& detail) {
-        std::cout << (ok ? "PASS  " : "FAIL  ") << name << " - " << detail << std::endl;
+    auto check = [&] (const std::string& name, bool ok, const std::string& detail) {
+        std::printf ("%s%s - %s\n", ok ? "PASS  " : "FAIL  ", name.c_str(), detail.c_str());
+        std::fflush (stdout);
         if (! ok) ++failures;
     };
 
-    // Session format: a project survives a write and a read unchanged, and unknown keys are kept.
+    // Session format: a project survives a write and a read unchanged, and keys only the Mac knows are kept.
     {
         auto p = Project::starter();
-        p.tracks[0].clips.push_back ({});
-        p.tracks[0].clips[0].name = "rain";
-        p.tracks[0].clips[0].takes.push_back ({ newId(), "audio/rain.wav", 12.5, {} });
+        Clip c;
+        c.name = "rain";
+        c.takes.push_back ({ newId(), "audio/rain.wav", 12.5, {} });
+        c.fadeInShape = FadeShape::sCurve;
+        p.tracks[0].clips.push_back (c);
+        p.tracks[1].automation["x"] = { { newId(), 0, -1, std::string ("smooth"), {} }, { newId(), 8, 1, {}, {} } };
         auto v = toJSON (p);
-        v.getDynamicObject()->setProperty ("macOnly", 42);
-        juce::var back;
-        juce::JSON::parse (writeJSON (v), back);
-        auto q = projectFromJSON (back);
+        v["macOnly"] = 42;
+        v["tracks"][0]["macTrackKey"] = "kept";
+        auto text = writeJSON (v);
+        auto q = projectFromJSON (Json::parse (text));
         auto again = writeJSON (toJSON (q));
-        check ("session format round-trips", again == writeJSON (v) && q.tracks[0].clips[0].takes[0].duration == 12.5,
-               juce::String (again.length()) + " bytes, unknown keys kept");
+        bool ok = again == text && q.tracks[0].clips[0].takes[0].duration == 12.5 && q.tracks[0].clips[0].inShape() == FadeShape::sCurve
+                  && q.tracks[1].keys (AutoParam::x).size() == 2 && q.raw.contains ("macOnly");
+        check ("session format round-trips", ok, std::to_string (again.size()) + " bytes, unknown keys kept");
     }
 
-    juce::ignoreUnused (folder);
-    std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << std::endl;
+    // Swift's encoder: sorted keys, " : " separators, two-space indent, escaped slashes, whole numbers without a point.
+    {
+        Json v = Json::object();
+        v["b"] = 30.0; v["a"] = "x/y"; v["c"] = 0.1;
+        auto s = writeJSON (v);
+        check ("writes JSON as Swift does", s == "{\n  \"a\" : \"x\\/y\",\n  \"b\" : 30,\n  \"c\" : 0.1\n}", s);
+    }
+
+    std::printf ("%s\n", failures == 0 ? "ALL PASSED" : (std::to_string (failures) + " FAILED").c_str());
+    (void) folder;
     return failures == 0 ? 0 : 1;
 }
 

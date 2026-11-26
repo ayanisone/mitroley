@@ -1,49 +1,65 @@
-#include <JuceHeader.h>
-#include "Model/Model.h"
+#include "Store.h"
 #include "SelfTest.h"
 #include "UI/MainWindow.h"
 #include <cstdio>
 
-#if JUCE_WINDOWS
-extern "C" __declspec(dllimport) int __stdcall AttachConsole (unsigned long);
-using DWORD = unsigned long;
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
 #endif
 
-class MitroleyApp : public juce::JUCEApplication {
-public:
-    const juce::String getApplicationName() override { return "mitroley"; }
-    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return true; }
+namespace {
 
-    void initialise (const juce::String& commandLine) override {
-        auto args = juce::StringArray::fromTokens (commandLine, true);
-        for (auto& a : args) a = a.unquoted();
-        // mitroley --selftest <folder>: renders a small project offline and checks the engine. Prints ALL PASSED.
-        if (auto i = args.indexOf ("--selftest"); i >= 0) {
+std::vector<std::string> arguments() {
+    std::vector<std::string> out;
+#ifdef _WIN32
+    int n = 0;
+    if (auto** w = CommandLineToArgvW (GetCommandLineW(), &n)) {
+        for (int i = 1; i < n; ++i) out.push_back (mt::utf8 (std::filesystem::path (w[i])));
+        LocalFree (w);
+    }
+#endif
+    return out;
+}
+
+/// A windowed app on Windows has no console; when started from a terminal, print into that terminal.
+void attachConsole() {
+#ifdef _WIN32
+    // Output already redirected to a file or pipe: keep it there.
+    auto out = GetStdHandle (STD_OUTPUT_HANDLE);
+    if (out != nullptr && out != INVALID_HANDLE_VALUE && GetFileType (out) != FILE_TYPE_UNKNOWN) return;
+    if (AttachConsole (ATTACH_PARENT_PROCESS)) {
+        FILE* f = nullptr;
+        freopen_s (&f, "CONOUT$", "w", stdout);
+        freopen_s (&f, "CONOUT$", "w", stderr);
+    }
+#endif
+}
+
+int run() {
+    auto args = arguments();
+    // momolay --selftest <folder>: renders a small project offline and checks the engine. Prints ALL PASSED.
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i] == "--selftest") {
             attachConsole();
-            int code = mt::SelfTest::run (i + 1 < args.size() ? args[i + 1] : juce::File::getCurrentWorkingDirectory().getFullPathName());
-            setApplicationReturnValue (code);
-            quit();
-            return;
+            return mt::SelfTest::run (i + 1 < args.size() ? args[i + 1] : mt::utf8 (std::filesystem::current_path()));
         }
-        window = std::make_unique<mt::MainWindow> (getApplicationName(), args.isEmpty() ? juce::String() : args[0]);
-    }
 
-    void shutdown() override { window.reset(); }
-    void systemRequestedQuit() override { quit(); }
+    mt::Store store;
+    if (! args.empty() && std::filesystem::exists (mt::pathFrom (args[0]) / "project.json")) store.open (mt::pathFrom (args[0]));
+    else if (auto last = store.settings().string ("lastSession"); ! last.empty() && std::filesystem::exists (mt::pathFrom (last) / "project.json"))
+        store.open (mt::pathFrom (last));
 
-private:
-    /// A GUI app on Windows has no console; when started from a terminal, print into it.
-    static void attachConsole() {
-       #if JUCE_WINDOWS
-        if (AttachConsole ((DWORD) -1)) {
-            FILE* f;
-            freopen_s (&f, "CONOUT$", "w", stdout);
-            freopen_s (&f, "CONOUT$", "w", stderr);
-        }
-       #endif
-    }
-    std::unique_ptr<mt::MainWindow> window;
-};
+    mt::MainWindow window (store);
+    window.show (visage::Dimension::logicalPixels (1440), visage::Dimension::logicalPixels (900));
+    window.runEventLoop();
+    return 0;
+}
 
-START_JUCE_APPLICATION (MitroleyApp)
+} // namespace
+
+#ifdef _WIN32
+int WINAPI WinMain (_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) { return run(); }
+#else
+int main() { return run(); }
+#endif

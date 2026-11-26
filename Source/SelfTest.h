@@ -1,8 +1,8 @@
 #pragma once
-#include <JuceHeader.h>
+#include <string>
 
 namespace mt::SelfTest {
-/// `mitroley --selftest <folder>`: renders a small synthetic project offline and checks the engine's behaviour, as
+/// `momolay --selftest <folder>`: renders a small synthetic project offline and checks the engine's behaviour, as
 /// SelfTest.swift does. <folder> must contain click.wav and noise.wav. Prints PASS/FAIL lines and ALL PASSED.
-int run (const juce::String& folder);
+int run (const std::string& folder);
 }

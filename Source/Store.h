@@ -1,10 +1,10 @@
 // The open session and everything the interface edits. A port of Store.swift's state.
 // Every change goes through mutate() (one undo step) or live() (mid-gesture, no undo step; call commit() when the
-// gesture ends). Views listen with addChangeListener and read `project` directly on the message thread.
+// gesture ends). Views subscribe with listen() and read `project` directly, on the UI thread.
 #pragma once
 
-#include <JuceHeader.h>
 #include "Model/Model.h"
+#include "Base/Settings.h"
 #include "Engine/EngineAPI.h"
 
 namespace mt {
@@ -20,18 +20,18 @@ struct Selection {
 /// How clips behave when dragged, as in Pro Tools: free, pulled to nearby edges, or locked to the time grid.
 enum class EditMode { slip, snap, grid };
 enum class GridUnit { frame, frames5, tenth, quarter, half, second, beat };
-juce::String title (GridUnit);
+std::string title (GridUnit);
 enum class Tool { pointer, blade, marquee, fade, mute, draw };
 
-struct Toast { juce::String text; bool isError = false; juce::uint32 at = 0; };
+struct Toast { std::string text; bool isError = false; double at = 0; };
 
-class Store : public juce::ChangeBroadcaster {
+class Store {
 public:
     Store();
-    ~Store() override;
+    ~Store();
 
     Project project = Project::starter();
-    juce::File folder;
+    Path folder;
     Selection selection;
 
     double zoom = 1, vzoom = 1;
@@ -43,15 +43,15 @@ public:
     double rowHeight (const Track&) const;
 
     std::optional<Toast> toast;
-    juce::String busy;
+    std::string busy;
     bool showExport = false, showSettings = false, showClaude = false;
     bool sideHidden = false;
     bool sideOpen() const { return showClaude || ! sideHidden; }
     void toggleSide();
-    juce::String dock;          // "mixer", "library" or empty
+    std::string dock;           // "mixer", "library" or empty
     bool browser = false;       // the library down the left side
-    void toggleDock (const juce::String& which);
-    juce::String theme = "ember";
+    void toggleDock (const std::string& which);
+    std::string theme = "ember";
     bool pictureOut = false;
     std::optional<double> loopPending;
 
@@ -68,13 +68,13 @@ public:
     /// Ends a gesture begun with live(): one undo step for the whole of it.
     void commit();
 
-    void say (const juce::String& text, bool error = false);
+    void say (const std::string& text, bool error = false);
 
     // Sessions
-    bool open (const juce::File& sessionFolder);
+    bool open (const Path& sessionFolder);
     bool save();
-    void newSession (const juce::File& sessionFolder);
-    juce::File urlFor (const Take&) const;
+    void newSession (const Path& sessionFolder);
+    Path urlFor (const Take&) const;
 
     // Playback (forwarded to the engine)
     Engine& engine() { return *engineImpl; }
@@ -82,16 +82,22 @@ public:
     void seek (double t);
     void togglePlay();
 
-    /// Settings remembered between launches (the Mac keeps these in UserDefaults).
-    juce::PropertiesFile& settings() { return *props; }
+    Settings& settings() { return *prefs; }
+
+    /// Called after every change, on the UI thread. Returns a token for unlisten().
+    int listen (std::function<void()>);
+    void unlisten (int token);
+    /// Tells every listener that something changed (views call this after changing view-only state).
+    void changed();
 
 private:
-    void changed (bool reloadAudio);
+    void projectChanged (bool reloadAudio);
     std::vector<Project> undoStack, redoStack;
     std::optional<Project> gestureStart;
     std::unique_ptr<Engine> engineImpl;
-    std::unique_ptr<juce::PropertiesFile> props;
-    JUCE_DECLARE_NON_COPYABLE (Store)
+    std::unique_ptr<Settings> prefs;
+    std::map<int, std::function<void()>> listeners;
+    int nextToken = 1;
 };
 
 } // namespace mt

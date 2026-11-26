@@ -1,34 +1,39 @@
 #pragma once
-#include <JuceHeader.h>
+#include <visage/app.h>
 #include "Store.h"
+#include "UI/Theme.h"
 
 namespace mt {
 
+/// Turns a theme colour into Visage's.
+inline visage::Color vc (Colour c) { return visage::Color (c.argb()); }
+
+/// The window's text face: Segoe UI Variable (Windows 11's system face, the nearest to SF Pro), else Segoe UI.
+visage::Font uiFont (float size, bool semibold = false);
+
 /// The whole window (MainView.swift): backdrop behind everything; the library browser down the left; the picture
 /// top centre with its tool strip and floating transport; the timeline under it; the dock (mixer or library) under
-/// that; the inspector or Claude panel down the right.
-class MainContent : public juce::Component, private juce::ChangeListener {
+/// that; the inspector or Claude panel down the right. Each region is a slot the parts are mounted in.
+class MainWindow : public visage::ApplicationWindow {
 public:
-    explicit MainContent (Store&);
-    ~MainContent() override;
-    void paint (juce::Graphics&) override;
+    MainWindow (Store&);
+    ~MainWindow() override;
+    void draw (visage::Canvas&) override;
     void resized() override;
-    bool keyPressed (const juce::KeyPress&) override;
+    bool keyPress (const visage::KeyEvent&) override;
+
+    void setTimeline (std::unique_ptr<visage::Frame>);
+    void setDock (std::unique_ptr<visage::Frame>);
+    void setBrowser (std::unique_ptr<visage::Frame>);
+    void setSide (std::unique_ptr<visage::Frame>);
+    void setPicture (std::unique_ptr<visage::Frame>);
 
     Store& store;
 
 private:
-    void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    std::unique_ptr<juce::Component> backdrop, browser, picture, timeline, dock, side;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainContent)
-};
-
-class MainWindow : public juce::DocumentWindow {
-public:
-    MainWindow (const juce::String& name, const juce::String& sessionToOpen);
-    void closeButtonPressed() override;
-private:
-    Store store;
+    void mount (std::unique_ptr<visage::Frame>& slot, std::unique_ptr<visage::Frame> part);
+    std::unique_ptr<visage::Frame> browser, picture, timeline, dock, side;
+    int listenToken = 0;
 };
 
 } // namespace mt

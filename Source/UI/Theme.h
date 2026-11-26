@@ -1,58 +1,77 @@
 // The look every view asks for: a port of Themes.swift (palettes) and the top of DesignSystem.swift (metrics,
-// kind colours, motion). Colours follow the chosen palette; read them through Theme:: every time you paint.
+// kind colours, motion). Colours follow the chosen palette; read them through Theme:: every time you draw.
+// Plain C++: the drawing layer turns a Colour into its own colour type with argb().
 #pragma once
-#include <JuceHeader.h>
 #include "Model/Model.h"
+#include <array>
 
 namespace mt {
 
+/// 8-bit ARGB, the layout Visage takes directly (0xAARRGGBB).
+struct Colour {
+    uint32_t value = 0xff000000;
+    constexpr Colour() = default;
+    constexpr explicit Colour (uint32_t argb) : value (argb) {}
+    static Colour rgb (double r, double g, double b, double a = 1);
+    static Colour hex (uint32_t rgb) { return Colour (0xff000000u | rgb); }
+    /// Hue, saturation and brightness all 0…1, as SwiftUI's Color(hue:saturation:brightness:).
+    static Colour hsb (double h, double s, double b, double a = 1);
+    constexpr uint32_t argb() const { return value; }
+    float alpha() const { return (float) (value >> 24) / 255.0f; }
+    float red() const { return (float) ((value >> 16) & 0xff) / 255.0f; }
+    float green() const { return (float) ((value >> 8) & 0xff) / 255.0f; }
+    float blue() const { return (float) (value & 0xff) / 255.0f; }
+    /// The same colour at this opacity (SwiftUI .opacity: multiplies the alpha it already has).
+    Colour opacity (double a) const;
+    /// Mixes towards another colour, t = 0…1.
+    Colour mix (Colour other, double t) const;
+    bool operator== (const Colour&) const = default;
+};
+
 /// One look for the whole app: the dark it sits on, the colour it speaks in, and the three colours its backdrop moves through.
 struct Palette {
-    juce::String id, name, about;
-    juce::Colour bg, panel, accent, danger, ink;
-    std::array<juce::Colour, 3> glow;
-    float dim = 0.6f;       // how bright the picture behind the window is kept
+    std::string id, name, about;
+    Colour bg, panel, accent, danger, ink;
+    std::array<Colour, 3> glow;
+    float dim = 0.6f;       // how bright the picture behind the window is kept (bright pictures lower)
     bool pinTop = false;    // which edge the picture hangs from
 
     static const std::vector<Palette>& all();
-    static const Palette& named (const juce::String& id);
+    static const Palette& named (const std::string& id);
 };
 
 namespace Theme {
     const Palette& current();
-    void setCurrent (const juce::String& id);
+    void setCurrent (const std::string& id);
     /// True while the theme has a picture behind the window: panels are then smoked glass.
     bool glass();
     void setGlass (bool);
-    /// How sliders are coloured: "gradient", "accent" or "classic".
-    juce::String controls();
-    void setControls (const juce::String&);
+    /// How sliders are coloured: "gradient" (the track's colour, fading in), "accent" or "classic".
+    std::string controls();
+    void setControls (const std::string&);
 
-    inline juce::Colour bg() { return current().bg; }
-    inline juce::Colour panel() { return glass() ? current().panel.withAlpha (0.5f) : current().panel; }
-    inline juce::Colour raised() { return current().ink.withAlpha (0.06f); }
-    inline juce::Colour lane() { return current().ink.withAlpha (0.028f); }
-    inline juce::Colour line() { return current().ink.withAlpha (0.08f); }
-    inline juce::Colour primary() { return current().ink; }
-    inline juce::Colour secondary() { return current().ink.withAlpha (0.56f); }
-    inline juce::Colour tertiary() { return current().ink.withAlpha (0.34f); }
-    inline juce::Colour accent() { return current().accent; }
-    inline juce::Colour danger() { return current().danger; }
-
-    /// System UI font at a point size and weight, the way SwiftUI's .system(size:weight:) reads on the Mac.
-    juce::Font font (float size, bool semibold = false, bool bold = false);
-    juce::Font mono (float size, bool semibold = false);
+    inline Colour bg() { return current().bg; }
+    /// With a picture hung behind the window the panels are smoked glass, so its movement reads through them.
+    inline Colour panel() { return glass() ? current().panel.opacity (0.5) : current().panel; }
+    inline Colour raised() { return current().ink.opacity (0.06); }
+    inline Colour lane() { return current().ink.opacity (0.028); }
+    inline Colour line() { return current().ink.opacity (0.08); }
+    inline Colour primary() { return current().ink; }
+    inline Colour secondary() { return current().ink.opacity (0.56); }
+    inline Colour tertiary() { return current().ink.opacity (0.34); }
+    inline Colour accent() { return current().accent; }
+    inline Colour danger() { return current().danger; }
 }
 
 namespace Metrics {
     constexpr float header = 216, ruler = 24, film = 40, scene = 30, track = 62, lane = 56, inspector = 308;
 }
 
-juce::Colour colour (TrackKind);
-juce::Colour colour (const Space&);
+Colour colour (TrackKind);
+Colour colour (const Space&);
 
 /// Springs, critically damped by default; bounce only for things the hand threw (DesignSystem.swift Motion).
-/// Step it from a timer or vblank; it stops asking for frames once it has settled, so idle costs nothing.
+/// Step it from the frame clock; it stops asking for frames once it has settled, so idle costs nothing.
 struct Spring {
     double value = 0, velocity = 0, target = 0;
     double response = 0.34, damping = 1.0;

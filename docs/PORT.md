@@ -1,28 +1,31 @@
-# Porting mitroley to Windows
+# momolay: the Windows rebuild of mitroley
 
-The Mac app (Swift, `ayanisone/mitroley`, `Sources/Foley`) is the reference. This is a rebuild in C++ on JUCE 8,
-chosen so the Mac app can move onto the same codebase later. The session file (`project.json`) is the same file on
-both systems: every type keeps the JSON it was read from, so fields only the Mac knows survive a round trip.
+The Mac app (Swift, `ayanisone/mitroley`, `Sources/Foley`) is the reference. momolay is its rebuild in plain C++20
+on free, closed-source-friendly parts (see `docs/THIRD_PARTY.md`): Visage for the interface (Direct3D 11 here,
+Metal on the Mac, so the Mac app can move onto the same code later), miniaudio for audio output, FFmpeg (LGPL) for
+media, and the VST3 SDK (MIT) for plug-ins. The session file (`project.json`) is the same file on both systems:
+every type keeps the JSON it was read from, so fields only the Mac knows survive a round trip.
 
 Read `docs/HANDOVER.md` first: what the app is for, what the owner likes and has rejected, and the rules.
 
 ## Build
 
-Needs Visual Studio 2022 Build Tools (C++ workload) and CMake.
+Needs Visual Studio 2022 Build Tools (C++ workload) and CMake. Build in a short folder: Visage's shader tools fail
+past Windows' 260-character path limit.
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
-build\mitroley_artefacts\Release\mitroley.exe --selftest testdata
+cmake -S . -B b -G "Visual Studio 17 2022" -A x64
+cmake --build b --config Release
+b\Release\momolay.exe --selftest testdata
 ```
 
 The self-test folder needs `click.wav` and `noise.wav`, as on the Mac.
 
-## Licence note
+## Licence
 
-JUCE is dual-licensed (AGPLv3 or a commercial licence). Using it for free means releasing mitroley under the AGPLv3
-(or a compatible licence). The Mac repo's LICENSE file still reads "All rights reserved", so it should be changed
-to the AGPLv3 before a Windows build is shipped; otherwise a JUCE commercial licence is needed.
+No JUCE: everything momolay uses may ship in a closed-source app at any revenue, as long as the notices in
+`docs/THIRD_PARTY.md` ship with it and FFmpeg stays an LGPL build in its own DLLs. The first rounds on JUCE are kept
+on the `port/*` branches for their logic; their interface code is being redone on Visage.
 
 ## Status by Swift file
 

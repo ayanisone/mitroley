@@ -1,54 +1,57 @@
 cmake_minimum_required(VERSION 3.22)
-project(mitroley VERSION 0.1.0 LANGUAGES C CXX)
+project(momolay VERSION 0.1.0 LANGUAGES C CXX)
 
+# Build in a short folder (for example `b`): Visage's shader tools fail past Windows' 260-character path limit.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 include(FetchContent)
-FetchContent_Declare(JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+
+# Every dependency is free for a closed-source app. See docs/THIRD_PARTY.md.
+FetchContent_Declare(json                                   # MIT
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.12.0
     GIT_SHALLOW TRUE)
-FetchContent_MakeAvailable(JUCE)
+set(JSON_BuildTests OFF CACHE INTERNAL "")
 
-juce_add_gui_app(mitroley
-    PRODUCT_NAME "mitroley"
-    COMPANY_NAME "mitroley"
-    BUNDLE_ID "studio.foley.app"
-    VERSION ${PROJECT_VERSION})
+FetchContent_Declare(miniaudio                              # public domain or MIT-0
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 0.11.26
+    GIT_SHALLOW TRUE)
 
-file(GLOB_RECURSE MITROLEY_SOURCES CONFIGURE_DEPENDS
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/*.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/*.h)
-target_sources(mitroley PRIVATE ${MITROLEY_SOURCES})
-juce_generate_juce_header(mitroley)
-target_include_directories(mitroley PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+FetchContent_Declare(visage                                 # MIT, Direct3D 11 on Windows, Metal on the Mac
+    GIT_REPOSITORY https://github.com/VitalAudio/visage.git
+    GIT_TAG b50ae858cb5e90724dffab30e10fff781a440605)
+set(VISAGE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(VISAGE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(VISAGE_APPLICATION_NAME "momolay" CACHE STRING "" FORCE)
 
-file(GLOB MITROLEY_BACKDROPS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/Backdrops/*.jpg ${CMAKE_CURRENT_SOURCE_DIR}/Resources/Backdrops/*.png)
-juce_add_binary_data(mitroley_data SOURCES ${MITROLEY_BACKDROPS})
+FetchContent_MakeAvailable(json visage)
+FetchContent_Populate(miniaudio)   # header only: no build of its own
 
-target_compile_definitions(mitroley PRIVATE
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:mitroley,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:mitroley,JUCE_VERSION>"
-    JUCE_PLUGINHOST_VST3=1
-    JUCE_USE_WINDOWS_MEDIA_FORMAT=1
-    _USE_MATH_DEFINES)
+# The core: model, store, DSP and engine. No interface code, so the self-test and tools can link it alone.
+file(GLOB_RECURSE MOMOLAY_CORE CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Base/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engine/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Store.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SelfTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
+add_library(momolay_core STATIC ${MOMOLAY_CORE})
+target_include_directories(momolay_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source ${miniaudio_SOURCE_DIR})
+target_link_libraries(momolay_core PUBLIC nlohmann_json::nlohmann_json)
+target_compile_definitions(momolay_core PUBLIC _USE_MATH_DEFINES NOMINMAX WIN32_LEAN_AND_MEAN)
 
-target_link_libraries(mitroley PRIVATE
-    mitroley_data
-    juce::juce_audio_utils
-    juce::juce_audio_processors
-    juce::juce_dsp
-    juce::juce_opengl
-    juce::juce_video
-    PUBLIC
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
-    juce::juce_recommended_warning_flags)
+# The app.
+file(GLOB_RECURSE MOMOLAY_UI CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/*.cpp)
+list(REMOVE_ITEM MOMOLAY_UI ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
+add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI})
+target_link_libraries(momolay PRIVATE momolay_core visage)
 
 if(MSVC)
-    target_compile_options(mitroley PRIVATE /utf-8 /W3 /wd4100 /wd4244 /wd4267)
+    foreach(t momolay_core momolay)
+        target_compile_options(${t} PRIVATE /utf-8 /W3 /permissive- /Zc:__cplusplus)
+    endforeach()
 endif()
