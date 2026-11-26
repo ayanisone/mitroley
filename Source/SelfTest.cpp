@@ -2,6 +2,12 @@
 #include "Model/Model.h"
 #include <cstdio>
 
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
+}
+
 namespace mt::SelfTest {
 
 int run (const std::string& folder) {
@@ -38,6 +44,14 @@ int run (const std::string& folder) {
         v["b"] = 30.0; v["a"] = "x/y"; v["c"] = 0.1;
         auto s = writeJSON (v);
         check ("writes JSON as Swift does", s == "{\n  \"a\" : \"x\\/y\",\n  \"b\" : 30,\n  \"c\" : 0.1\n}", s);
+    }
+
+    // FFmpeg is loaded, and it is an LGPL build: a GPL one would make momolay GPL.
+    {
+        std::string licence = avutil_license(), formatLicence = avformat_license(), codecLicence = avcodec_license();
+        bool lgpl = startsWith (licence, "LGPL") && startsWith (formatLicence, "LGPL") && startsWith (codecLicence, "LGPL");
+        check ("FFmpeg loads and is an LGPL build", lgpl && (avformat_version() >> 16) >= 62,
+               licence + ", avformat " + std::to_string (avformat_version() >> 16) + "." + std::to_string ((avformat_version() >> 8) & 0xff));
     }
 
     std::printf ("%s\n", failures == 0 ? "ALL PASSED" : (std::to_string (failures) + " FAILED").c_str());
