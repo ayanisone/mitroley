@@ -62,6 +62,11 @@ file(GLOB_RECURSE MOMOLAY_UI CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Sourc
 list(REMOVE_ITEM MOMOLAY_UI ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
 add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI})
 target_link_libraries(momolay PRIVATE momolay_core visage)
+# Mounts the timeline in the window, for trying it before the window's integrator does (Source/UI/Timeline).
+option(MT_TIMELINE_PREVIEW "Mount the timeline in the window" OFF)
+if(MT_TIMELINE_PREVIEW)
+    target_compile_definitions(momolay PRIVATE MT_TIMELINE_PREVIEW)
+endif()
 # FFmpeg's DLLs and its licence go beside the executable.
 add_custom_command(TARGET momolay POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} $<TARGET_FILE_DIR:momolay>

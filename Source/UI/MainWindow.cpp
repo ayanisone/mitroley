@@ -1,4 +1,7 @@
 #include "MainWindow.h"
+#ifdef MT_TIMELINE_PREVIEW
+#include "UI/Timeline/TimelineView.h"
+#endif
 
 namespace mt {
 
@@ -35,6 +38,9 @@ MainWindow::MainWindow (Store& s) : store (s) {
     for (auto [slot, name] : std::initializer_list<std::pair<std::unique_ptr<visage::Frame>*, const char*>> {
              { &browser, "Library" }, { &picture, "Picture" }, { &timeline, "Timeline" }, { &dock, "Mixer" }, { &side, "Inspector" } })
         mount (*slot, std::make_unique<Placeholder> (name));
+#ifdef MT_TIMELINE_PREVIEW
+    setTimeline (std::make_unique<TimelineView> (store));
+#endif
     listenToken = store.listen ([this] { resized(); redraw(); });
 }
 
