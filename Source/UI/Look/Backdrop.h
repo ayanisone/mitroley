@@ -34,7 +34,9 @@ private:
     Store& store;
     std::unique_ptr<Flag> current, fading;
     std::string key;
-    double mixStart = -10, t0 = 0, nextDue = 0, lastFeel = 0, lastLevelCheck = 0;
+    double mixStart = -10, t0 = 0, nextDue = 0, lastFeel = 0, lastLevelCheck = 0, lastAllowedCheck = 0, statsAt = 0;
+    int frames = 0;
+    bool canBeSeen = true;
     Look::Motion level = Look::Motion::smooth;
     bool wind = true, polling = false;
     // The pointer as the cloth feels it: where it is, a point that trails behind it, and how hard it is moving.

@@ -198,7 +198,9 @@ void Backdrop::timerCallback() {
         stopTimer();
         return;
     }
-    if (! allowed()) {
+    // Whether anyone can see it is asked twice a second, not every frame.
+    if (polling || now - lastAllowedCheck > 0.5) { lastAllowedCheck = now; canBeSeen = allowed(); }
+    if (! canBeSeen) {
         // Nobody can see it: rest, and look twice a second for the window coming back.
         if (! polling) { polling = true; startTimer (500); }
         return;
@@ -209,6 +211,12 @@ void Backdrop::timerCallback() {
     nextDue += period;
     if (nextDue < now) nextDue = now + period;
     render (now);
+    ++frames;
+    if (now - statsAt > 2) {
+        if (auto* path = getenv ("MOMOLAY_BACKDROP_STATS"))
+            if (auto* f = fopen (path, "a")) { fprintf (f, "%.1f fps, level %d\n", frames / (now - statsAt), (int) level); fclose (f); }
+        statsAt = now; frames = 0;
+    }
 }
 
 void Backdrop::feel (double now) {
