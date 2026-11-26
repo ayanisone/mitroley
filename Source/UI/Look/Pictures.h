@@ -20,7 +20,9 @@ Rgba decodeFile (const Path&);
 using Bytes = std::shared_ptr<const std::vector<uint8_t>>;
 
 /// Crops the part of the picture between (x0, y0) and (x1, y1), as fractions of its size, and scales it to w by h.
-Bytes tga (const Rgba&, double x0, double y0, double x1, double y1, int w, int h);
+Bytes tga (const Rgba&, double x0, double y0, double x1, double y1, int w, int h, bool smooth = false);
+/// The same crop scaled to w by h, as RGBA (for a copy to be scaled again).
+Rgba scaled (const Rgba&, double x0, double y0, double x1, double y1, int w, int h);
 /// An RGBA frame as it is.
 Bytes tga (const uint8_t* rgba, int w, int h);
 

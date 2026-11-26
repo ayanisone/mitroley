@@ -70,7 +70,27 @@ Rgba decodeFile (const Path& p) {
     return decode (bytes.data(), bytes.size());
 }
 
-Bytes tga (const Rgba& src, double x0, double y0, double x1, double y1, int w, int h) {
+Rgba scaled (const Rgba& src, double x0, double y0, double x1, double y1, int w, int h) {
+    Rgba out;
+    if (src.empty() || w <= 0 || h <= 0) return out;
+    int sx = std::clamp ((int) std::floor (x0 * src.width), 0, src.width - 1);
+    int sy = std::clamp ((int) std::floor (y0 * src.height), 0, src.height - 1);
+    int sw = std::clamp ((int) std::ceil (x1 * src.width) - sx, 1, src.width - sx);
+    int sh = std::clamp ((int) std::ceil (y1 * src.height) - sy, 1, src.height - sy);
+    auto* sws = sws_getContext (sw, sh, AV_PIX_FMT_RGBA, w, h, AV_PIX_FMT_RGBA, SWS_AREA, nullptr, nullptr, nullptr);
+    if (! sws) return out;
+    out.width = w; out.height = h;
+    out.px.resize ((size_t) w * h * 4);
+    const uint8_t* srcData[4] = { src.px.data() + ((size_t) sy * src.width + sx) * 4, nullptr, nullptr, nullptr };
+    int srcStride[4] = { src.width * 4, 0, 0, 0 };
+    uint8_t* dst[4] = { out.px.data(), nullptr, nullptr, nullptr };
+    int dstStride[4] = { w * 4, 0, 0, 0 };
+    sws_scale (sws, srcData, srcStride, 0, sh, dst, dstStride);
+    sws_freeContext (sws);
+    return out;
+}
+
+Bytes tga (const Rgba& src, double x0, double y0, double x1, double y1, int w, int h, bool smooth) {
     if (src.empty() || w <= 0 || h <= 0) return {};
     int sx = std::clamp ((int) std::floor (x0 * src.width), 0, src.width - 1);
     int sy = std::clamp ((int) std::floor (y0 * src.height), 0, src.height - 1);
@@ -78,7 +98,7 @@ Bytes tga (const Rgba& src, double x0, double y0, double x1, double y1, int w, i
     int sh = std::clamp ((int) std::ceil (y1 * src.height) - sy, 1, src.height - sy);
     auto out = std::make_shared<std::vector<uint8_t>> (18 + (size_t) w * h * 4);
     header (out->data(), w, h);
-    auto* sws = sws_getContext (sw, sh, AV_PIX_FMT_RGBA, w, h, AV_PIX_FMT_BGRA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+    auto* sws = sws_getContext (sw, sh, AV_PIX_FMT_RGBA, w, h, AV_PIX_FMT_BGRA, smooth ? SWS_BICUBIC : SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (! sws) return {};
     const uint8_t* srcData[4] = { src.px.data() + ((size_t) sy * src.width + sx) * 4, nullptr, nullptr, nullptr };
     int srcStride[4] = { src.width * 4, 0, 0, 0 };

@@ -16,7 +16,8 @@ uniform vec4 u_flag_crop;     // the part of the picture drawn into the frame: x
 uniform vec4 u_flag_res;      // xy: window size in pixels, z: time in seconds, w: wind (1 blowing, 0 still)
 uniform vec4 u_flag_pointer;  // xy: the pointer, zw: the point trailing behind it (0 to 1, y up)
 uniform vec4 u_flag_look;     // x: push (how hard the pointer moves), y: pinned at the top, z: dim, w: opacity
-uniform vec4 u_flag_extra;    // x: phase
+uniform vec4 u_flag_extra;    // x: phase, y: 1 for the soft copy behind the panels
+uniform vec4 u_flag_pane;     // where the panels are, window pixels: x left edge of the picture side, y its right edge, z top of the panels under it
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -84,18 +85,22 @@ void main() {
 
   vec2 res = u_flag_res.xy;
   float t = u_flag_res.z;
+  // Behind a panel the flag reads its picture out of focus; the soft copy draws only there, the sharp one elsewhere.
+  vec2 pos = floor(vec2(v.x, 1.0 - v.y) * res) + 0.5;
+  float pane = (pos.x < u_flag_pane.x || pos.x > u_flag_pane.y || pos.y > u_flag_pane.z) ? 1.0 : 0.0;
+  if (pane != u_flag_extra.y)
+    discard;
   vec3 c = cloth(v, u_flag_look.y, u_flag_extra.x, t, u_flag_res.w);
   vec2 uv = (v - 0.5) * a + 0.5 + c.xy;
   uv = clamp(uv, vec2(0.001, 0.001), vec2(0.999, 0.999));
 
   vec2 at = origin + (vec2(uv.x, 1.0 - uv.y) - crop0) / (crop1 - crop0) * dims;
   at = clamp(at, origin + 0.5, origin + dims - 0.5);
-  vec3 col = texture2D(s_texture, at * u_atlas_scale.xy).rgb * c.z;
+  vec3 col = texture2D(s_texture, at * u_atlas_scale.xy).rgb * mix(c.z, 1.0 + (c.z - 1.0) * 0.5, pane) * (1.0 - 0.22 * pane);
   float r = length((v - 0.5) * vec2(res.x / res.y, 1.0) * 1.1);
   col *= u_flag_look.z * (1.05 - 0.45 * smoothstep(0.35, 1.15, r));
 
-  vec2 pos = floor(vec2(v.x, 1.0 - v.y) * res) + 0.5;
-  col += (hash(pos + fract(t)) - 0.5) * 0.028;
+  col += (hash(pos + fract(t)) - 0.5) * 0.028 * (1.0 - pane);
   col = max(col, vec3(0.0, 0.0, 0.0));
 
   float alpha = u_flag_look.w * v_shader_values.x;

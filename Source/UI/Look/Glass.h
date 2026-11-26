@@ -26,6 +26,8 @@ public:
     void draw (visage::Canvas&) override;
     void resized() override { refreshLook(); }
 
+    /// True when the main panels use Visage's backdrop blur rather than the flag's own soft copy ("panelBlur" setting).
+    static bool panelBlur();
     /// The shadow a floating piece casts, drawn by whoever holds it (a frame cannot draw outside itself).
     static void drawShadow (visage::Canvas&, float x, float y, float w, float h, float radius);
 
@@ -41,9 +43,11 @@ private:
 };
 
 /// A glass panel that holds one part of the window and keeps it filling the panel.
+/// The part sits in a cached layer of its own: when the backdrop moves, only the frosted glass behind it is drawn
+/// again, never the part, so a busy timeline or mixer costs nothing while the picture moves behind it.
 class GlassSlot : public GlassPanel {
 public:
-    explicit GlassSlot (Kind k = Kind::panel) : GlassPanel (k) {}
+    explicit GlassSlot (Kind k = Kind::panel);
     void hold (std::unique_ptr<visage::Frame> part);
     visage::Frame* part() const { return content.get(); }
     void resized() override;
@@ -51,6 +55,7 @@ public:
     void setInsetTop (float t) { insetTop = t; resized(); }
 
 private:
+    visage::Frame cache;
     std::unique_ptr<visage::Frame> content;
     float insetTop = 0;
 };

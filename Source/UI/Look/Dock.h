@@ -31,6 +31,7 @@ private:
     SegmentedPill which { { "Mixer", "Library" }, 70, 24, 11.5f };
     PillButton style;
     IconButton popOut { Icon::popOut, 11 }, close { Icon::xmark, 10 };
+    visage::Frame body;   // a cached layer: the backdrop moving behind never redraws the mixer
     std::unique_ptr<visage::Frame> mixer, library;
 };
 

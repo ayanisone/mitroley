@@ -14,7 +14,8 @@ public:
 
 DockPanel::DockPanel (Store& s) : GlassPanel (Kind::panel), store (s) {
     setEdges (false, true, false, false);
-    for (visage::Frame* f : std::initializer_list<visage::Frame*> { &which, &style, &popOut, &close }) addChild (f);
+    body.setCached (true);
+    for (visage::Frame* f : std::initializer_list<visage::Frame*> { &body, &which, &style, &popOut, &close }) addChild (f);
     which.onSelect = [this] (int i) { store.dock = i == 0 ? "mixer" : "library"; if (store.dock == "library") store.browser = false; store.changed(); };
     style.onClick = [this] {
         if (auto* p = Look::settings()) p->set ("mixerStyle", p->string ("mixerStyle", "console") == "console" ? "classic" : "console");
@@ -41,23 +42,23 @@ DockPanel::DockPanel (Store& s) : GlassPanel (Kind::panel), store (s) {
 DockPanel::~DockPanel() { store.unlisten (token); }
 
 void DockPanel::setMixer (std::unique_ptr<visage::Frame> f) {
-    if (mixer) removeChild (mixer.get());
+    if (mixer) body.removeChild (mixer.get());
     mixer = std::move (f);
-    if (mixer) addChild (mixer.get(), false);
+    if (mixer) body.addChild (mixer.get(), false);
     refresh();
 }
 
 void DockPanel::setLibrary (std::unique_ptr<visage::Frame> f) {
-    if (library) removeChild (library.get());
+    if (library) body.removeChild (library.get());
     library = std::move (f);
-    if (library) addChild (library.get(), false);
+    if (library) body.addChild (library.get(), false);
     refresh();
 }
 
 std::unique_ptr<visage::Frame> DockPanel::takeContent (std::string& w) {
     w = store.dock == "library" ? "library" : "mixer";
     auto& slot = w == "library" ? library : mixer;
-    if (slot) removeChild (slot.get());
+    if (slot) body.removeChild (slot.get());
     return std::move (slot);
 }
 
@@ -89,8 +90,9 @@ void DockPanel::resized() {
     const float sw = std::ceil (textWidth (style.isVisible() ? (Look::settings() && Look::settings()->string ("mixerStyle", "console") != "console" ? "Cards" : "Console") : "", 11)) + 16;
     style.setBounds (x - 10 - sw, cy - 11, sw, 22);
     const float bodyY = top + headerHeight + 1;
+    body.setBounds (0, bodyY, width(), std::max (0.0f, height() - bodyY));
     for (auto* f : { mixer.get(), library.get() })
-        if (f) f->setBounds (0, bodyY, width(), std::max (0.0f, height() - bodyY));
+        if (f) f->setBounds (0, 0, body.width(), body.height());
 }
 
 void DockPanel::draw (visage::Canvas& c) {

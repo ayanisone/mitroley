@@ -295,6 +295,8 @@ void MainWindow::layout() {
         dockHandle->setBounds (x, pictureH + 1 + tl - 4, cw, 9);
     } else { dock.setVisible (false); dockHandle->setVisible (false); }
 
+    // The flag draws itself out of focus behind the panels.
+    flag.setPanes (x, right, pictureH);
     const float tw = toolbar->idealWidth();
     toolbar->setBounds (std::round (W - 10 - tw), 6, tw, Toolbar::h);
     hints.place (W, H);

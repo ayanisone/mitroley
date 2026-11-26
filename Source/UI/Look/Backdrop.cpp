@@ -50,12 +50,14 @@ bool appInFront (HWND hwnd) {
 /// the picture the window shows, cover-fitted and centred, plus room on each side for the cloth to pull in.
 class Backdrop::Flag : public visage::Frame {
 public:
-    Flag (Pictures::Rgba p, const Palette& theme, float phaseIn)
-        : picture (std::move (p)), effect (shaders::vs_flag, shaders::fs_flag), phase (phaseIn) {
+    /// soft: the copy drawn only behind the panels, from a picture already out of focus (the Metal shader reads a
+    /// small mip level there), held darker, without grain.
+    Flag (std::shared_ptr<const Pictures::Rgba> p, const Palette& theme, float phaseIn, bool softIn)
+        : picture (std::move (p)), effect (shaders::vs_flag, shaders::fs_flag), phase (phaseIn), soft (softIn) {
         dim = theme.dim * 0.78f;   // held a little darker than in the QC Reel: controls sit straight on it
         pinTop = theme.pinTop;
         setIgnoresMouseEvents (true, false);
-        if (! getenv ("MOMOLAY_NOFLAG")) setPostEffect (&effect);
+        setPostEffect (&effect);
     }
 
     void draw (visage::Canvas& c) override {
@@ -66,9 +68,9 @@ public:
 
     /// Places the frame for a window of w by h logical pixels.
     void layoutIn (float w, float h, float dpi) {
-        if (picture.empty() || w < 1 || h < 1) return;
+        if (! picture || picture->empty() || w < 1 || h < 1) return;
         const double wn = std::max (1.0, std::round ((double) w * dpi)), hn = std::max (1.0, std::round ((double) h * dpi));
-        const double sa = wn / hn, ia = (double) picture.width / picture.height;
+        const double sa = wn / hn, ia = (double) picture->width / picture->height;
         // How much of the picture the window shows (the Metal shader's `a`).
         ax = sa > ia ? 1.0 : sa / ia;
         ay = sa > ia ? ia / sa : 1.0;
@@ -77,8 +79,8 @@ public:
         x0 = std::max (0.0, 0.5 - ax / 2 - room); x1 = std::min (1.0, 0.5 + ax / 2 + room);
         y0 = std::max (0.0, 0.5 - ay / 2 - room); y1 = std::min (1.0, 0.5 + ay / 2 + room);
         // One picture pixel per window pixel, as the window shows it.
-        const double k = std::max (wn / picture.width, hn / picture.height);
-        const double imgW = picture.width * k, imgH = picture.height * k;
+        const double k = std::max (wn / picture->width, hn / picture->height);
+        const double imgW = picture->width * k, imgH = picture->height * k;
         int nx = (int) std::floor (wn / 2 + (x0 - 0.5) * imgW), ny = (int) std::floor (hn / 2 + (y0 - 0.5) * imgH);
         int nw = (int) std::ceil (wn / 2 + (x1 - 0.5) * imgW) - nx, nh = (int) std::ceil (hn / 2 + (y1 - 0.5) * imgH) - ny;
         // Keep within what a texture can hold.
@@ -89,7 +91,11 @@ public:
         resW = (float) wn; resH = (float) hn;
         if (nw != drawnW || nh != drawnH || ! drawn) {
             const double cx0 = std::max (0.0, x0), cy0 = std::max (0.0, y0), cx1 = std::min (1.0, x1), cy1 = std::min (1.0, y1);
-            drawn = Pictures::tga (picture, cx0, cy0, cx1, cy1, nw, nh);
+            if (soft) {
+                // Out of focus: a copy about a twenty-fourth the size (the Metal shader's mip level 4.6), smoothed back up.
+                auto little = Pictures::scaled (*picture, cx0, cy0, cx1, cy1, std::max (2, nw / 24), std::max (2, nh / 24));
+                drawn = Pictures::tga (little, 0, 0, 1, 1, nw, nh, true);
+            } else drawn = Pictures::tga (*picture, cx0, cy0, cx1, cy1, nw, nh);
             drawnW = nw; drawnH = nh;
         }
         setNativeBounds (nx, ny, nw, nh);
@@ -103,16 +109,20 @@ public:
         effect.setUniformValue ("u_flag_res", resW, resH, t, windOn);
         effect.setUniformValue ("u_flag_pointer", mx, my, wx, wy);
         effect.setUniformValue ("u_flag_look", pushAmount, pinTop ? 1.0f : 0.0f, dim, opacity);
-        effect.setUniformValue ("u_flag_extra", phase, 0, 0, 0);
+        effect.setUniformValue ("u_flag_extra", phase, soft ? 1.0f : 0.0f, 0, 0);
     }
 
-    Pictures::Rgba picture;
+    /// Where the panels are, in window pixels: the left edge of the picture side, its right edge, and the top of the
+    /// panels under it. Only the soft copy draws, and only there.
+    void setPanes (float left, float right, float bottom) { effect.setUniformValue ("u_flag_pane", left, right, bottom, 0); }
+
+    std::shared_ptr<const Pictures::Rgba> picture;
     visage::ShaderPostEffect effect;
     Pictures::Bytes drawn;
     int drawnW = 0, drawnH = 0;
     double ax = 1, ay = 1, x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     float resW = 1, resH = 1, dim = 0.6f, phase = 0;
-    bool pinTop = false;
+    bool pinTop = false, soft = false;
 };
 
 // MARK: - Backdrop
@@ -125,7 +135,15 @@ Backdrop::Backdrop (Store& s) : store (s) {
 
 Backdrop::~Backdrop() { stopTimer(); }
 
-bool Backdrop::hasPicture() const { return current != nullptr; }
+bool Backdrop::hasPicture() const { return current.sharp != nullptr; }
+
+void Backdrop::Hanging::attach (visage::Frame& parent) { for (auto* f : { sharp.get(), soft.get() }) if (f) parent.addChild (f); }
+void Backdrop::Hanging::detach (visage::Frame& parent) { for (auto* f : { sharp.get(), soft.get() }) if (f) parent.removeChild (f); }
+
+void Backdrop::setPanes (float left, float right, float bottom) {
+    paneL = left; paneR = right; paneB = bottom;
+    render (nowSeconds());
+}
 
 void Backdrop::refresh() {
     const auto& theme = Theme::current();
@@ -133,26 +151,30 @@ void Backdrop::refresh() {
     if (k == key) { wake(); return; }
     const bool first = key.empty();
     key = k;
-    std::unique_ptr<Flag> next;
+    Hanging next;
     if (auto bytes = Backdrops::picture (theme.id)) {
-        auto rgba = Pictures::decode (bytes->data(), bytes->size());
-        if (! rgba.empty()) next = std::make_unique<Flag> (std::move (rgba), theme, current ? (current->phase == 0 ? 2.1f : 0.0f) : 0.0f);
+        auto rgba = std::make_shared<Pictures::Rgba> (Pictures::decode (bytes->data(), bytes->size()));
+        if (! rgba->empty()) {
+            const float phase = current.sharp ? (current.sharp->phase == 0 ? 2.1f : 0.0f) : 0.0f;
+            next.sharp = std::make_unique<Flag> (rgba, theme, phase, false);
+            next.soft = std::make_unique<Flag> (rgba, theme, phase, true);
+        }
     }
     // What was showing becomes the one it fades from; the new theme takes its place on top.
-    if (fading) removeChild (fading.get());
+    fading.detach (*this);
     fading = std::move (current);
     current = std::move (next);
-    if (current) addChild (current.get());
-    if (first) { if (fading) removeChild (fading.get()); fading.reset(); mixStart = -10; }
+    current.attach (*this);
+    if (first) { fading.detach (*this); fading = {}; mixStart = -10; }
     else mixStart = nowSeconds();
-    Theme::setGlass (current != nullptr);
+    Theme::setGlass (current.sharp != nullptr);
     resized();
     redraw();
     wake();
 }
 
 void Backdrop::resized() {
-    for (auto* f : { fading.get(), current.get() })
+    for (auto* f : { fading.sharp.get(), fading.soft.get(), current.sharp.get(), current.soft.get() })
         if (f) f->layoutIn (width(), height(), dpiScale());
     render (nowSeconds());
 }
@@ -191,11 +213,12 @@ void Backdrop::timerCallback() {
         wind = level != Look::Motion::still && ! Look::reduceMotion();
     }
     const bool crossfading = now - mixStart < 1.1;
-    const bool moving = (wind && current != nullptr) || crossfading;
+    const bool moving = (wind && current.sharp != nullptr) || crossfading;
     if (! moving) {
         // At rest: one last frame so the final state shows, then no frames at all.
         render (now);
-        if (fading) { removeChild (fading.get()); fading.reset(); }
+        fading.detach (*this);
+        fading = {};
         polling = false;
         stopTimer();
         return;
@@ -248,14 +271,17 @@ void Backdrop::feel (double now) {
 }
 
 void Backdrop::render (double now) {
-    if (! current && ! fading) return;
+    if (! current.sharp && ! fading.sharp) return;
     feel (now);
     const float t = (float) (now - t0);
     const float mixT = (float) std::clamp ((now - mixStart) / 1.1, 0.0, 1.0);
     const float s = mixT * mixT * (3 - 2 * mixT);   // smoothstep
     const float windOn = wind ? 1.0f : 0.0f, pushOn = wind ? push : 0.0f;
-    if (current) current->setUniforms (t, windOn, mouseX, mouseY, wakeX, wakeY, pushOn, fading ? s : 1.0f);
-    if (fading) fading->setUniforms (t, windOn, mouseX, mouseY, wakeX, wakeY, pushOn, current ? 1.0f : 1.0f - s);
+    const float dpi = dpiScale();
+    for (auto* f : { current.sharp.get(), current.soft.get() })
+        if (f) { f->setUniforms (t, windOn, mouseX, mouseY, wakeX, wakeY, pushOn, fading.sharp ? s : 1.0f); f->setPanes (paneL * dpi, paneR * dpi, paneB * dpi); }
+    for (auto* f : { fading.sharp.get(), fading.soft.get() })
+        if (f) { f->setUniforms (t, windOn, mouseX, mouseY, wakeX, wakeY, pushOn, current.sharp ? 1.0f : 1.0f - s); f->setPanes (paneL * dpi, paneR * dpi, paneB * dpi); }
     // Redrawing the backdrop composites the flags again with the new values; their pictures are not drawn again.
     redraw();
 }

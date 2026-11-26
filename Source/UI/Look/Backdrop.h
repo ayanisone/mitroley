@@ -23,6 +23,10 @@ public:
     void wake();
     /// True while the theme has a picture: panels are then smoked glass over it.
     bool hasPicture() const;
+    /// Where the panels sit over the flag, in logical pixels (Flag.swift FlagLayout): the right edge of the browser,
+    /// the left edge of the side panel, and the top of the timeline. Behind them the flag draws itself out of focus,
+    /// which costs almost nothing; a blur of a moving picture would be redone every frame.
+    void setPanes (float left, float right, float bottom);
 
 private:
     class Flag;
@@ -32,7 +36,14 @@ private:
     void feel (double now);
 
     Store& store;
-    std::unique_ptr<Flag> current, fading;
+    /// One theme's flag: sharp over the picture, soft behind the panels.
+    struct Hanging {
+        std::unique_ptr<Flag> sharp, soft;
+        void attach (visage::Frame&);
+        void detach (visage::Frame&);
+    };
+    Hanging current, fading;
+    float paneL = 0, paneR = 1e6f, paneB = 1e6f;
     std::string key;
     double mixStart = -10, t0 = 0, nextDue = 0, lastFeel = 0, lastLevelCheck = 0, lastAllowedCheck = 0, statsAt = 0;
     int frames = 0;
