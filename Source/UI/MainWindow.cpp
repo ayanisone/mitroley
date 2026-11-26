@@ -362,6 +362,8 @@ bool MainWindow::keyPress (const visage::KeyEvent& k) {
         if (key == KeyCode::I) { store.toggleSide(); return true; }
     }
     if (k.isMainModifier() && key == KeyCode::K) { store.showClaude = ! store.showClaude; store.changed(); return true; }
+    if (k.isMainModifier() && key == KeyCode::E) { store.showExport = true; store.changed(); return true; }
+    if (k.isMainModifier() && key == KeyCode::Comma) { store.showSettings = true; store.changed(); return true; }
     if (key == KeyCode::Backslash && ! k.isMainModifier()) { transport().setFilmOnly (! transport().filmOnly()); return true; }
     // The tools, one key each.
     if (! k.isMainModifier() && ! k.isAltDown())
