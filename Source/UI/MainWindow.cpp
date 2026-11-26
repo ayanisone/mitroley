@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "UI/Look/ThemePicker.h"
 #include "UI/Timeline/TimelineView.h"
+#include "UI/Mixer/MixerView.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -196,6 +197,7 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     }
 
     setTimeline (std::make_unique<TimelineView> (store));
+    setDock (std::make_unique<MixerView> (store));
 
     picture.onPopOut = [this] (bool out) { popOutPicture (out); };
     dock.onPopOut = [this] (const std::string& w) { popOutDock (w); };

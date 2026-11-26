@@ -1,6 +1,6 @@
 # Writes a small session for trying the timeline: generated WAVs, a 30 s film and a project.json in the format
 # ModelJSON reads. The film is the test film looped with its colours drifting, made with FFmpeg.
-# Usage: python -I tools/make_testsession.py <folder> [ffmpeg.exe] [film.mp4]
+# Usage: python -I tools/make_testsession_timeline.py <folder> [ffmpeg.exe] [film.mp4]
 import json, math, os, random, shutil, struct, subprocess, sys, uuid, wave
 
 SR = 48000
