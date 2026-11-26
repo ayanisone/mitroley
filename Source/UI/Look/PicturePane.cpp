@@ -71,7 +71,15 @@ void VideoFeed::run() {
         }
         if (f.empty()) continue;
         lastT = f.time;
-        auto bytes = Pictures::tga (f.rgba.data(), f.width, f.height);
+        // A film smaller than its place is scaled up here, once, so Visage draws it one pixel to one pixel.
+        Pictures::Bytes bytes;
+        const double k = std::min ((double) w / f.width, (double) h / f.height);
+        if (k > 1.01) {
+            Pictures::Rgba src { f.width, f.height, std::move (f.rgba) };
+            f.width = std::max (1, (int) std::lround (f.width * k));
+            f.height = std::max (1, (int) std::lround (f.height * k));
+            bytes = Pictures::tga (src, 0, 0, 1, 1, f.width, f.height);
+        } else bytes = Pictures::tga (f.rgba.data(), f.width, f.height);
         auto token = alive;
         const int fw = f.width, fh = f.height;
         const double ft = f.time;
