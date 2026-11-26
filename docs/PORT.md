@@ -45,7 +45,7 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | SelfTest.swift | 568 | Source/SelfTest.cpp | in progress |
 | Library.swift | 847 | measuring in Source/DSP; browser UI not started | partial |
 | Flag.swift, GlassScroller.swift, MainView.swift | 1053 | Source/UI/Look, MainWindow | in progress |
-| TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline | in progress |
+| TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline | partial: drawing, editing, scrolling, zoom done; hints, library drops, stems and download menus to come |
 | Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | in progress |
 | Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | | not started |
 | RoomView.swift | 679 | | not started |
