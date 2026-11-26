@@ -10,7 +10,7 @@ namespace mt::Vst3 {
 bool available();
 /// `vst3` is "<path to .vst3>#<class id>" (the class id may be left out: the first audio effect in the module).
 bool isInstalled (const std::string& vst3);
-std::unique_ptr<Unit> make (const PluginSlot&, std::string* error);
+std::unique_ptr<Unit> make (const PluginSlot&, std::string* error, bool offline);
 std::vector<Plugins::Found> scan();
 
 } // namespace mt::Vst3

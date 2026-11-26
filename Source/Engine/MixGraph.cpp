@@ -205,7 +205,7 @@ void MixGraph::build (const Project& p) {
         for (auto& g : *p.groups) {
             if (! g.plugins) continue;
             auto b = std::make_unique<BusNodes>();
-            for (auto& slot : *g.plugins) if (auto u = Plugins::make (slot)) b->plugins.push_back (std::move (u));
+            for (auto& slot : *g.plugins) if (auto u = Plugins::make (slot, nullptr, offline)) b->plugins.push_back (std::move (u));
             if (b->plugins.empty()) continue;
             b->id = g.id;
             b->l.assign ((size_t) block, 0.0f); b->r.assign ((size_t) block, 0.0f);
@@ -227,7 +227,7 @@ void MixGraph::build (const Project& p) {
         auto n = std::make_unique<TrackNodes>();
         n->id = tr.id;
         // The track's plug-ins sit after its filters and before everything it feeds (dry, object, spaces).
-        if (tr.plugins) for (auto& slot : *tr.plugins) if (auto u = Plugins::make (slot)) n->plugins.push_back (std::move (u));
+        if (tr.plugins) for (auto& slot : *tr.plugins) if (auto u = Plugins::make (slot, nullptr, offline)) n->plugins.push_back (std::move (u));
         n->sends = std::make_unique<std::atomic<float>[]> (spaces.size());
         for (size_t j = 0; j < spaces.size(); ++j) n->sends[j].store (0);
         n->curSends.assign (spaces.size(), 0.0f);

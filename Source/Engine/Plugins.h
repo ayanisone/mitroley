@@ -23,6 +23,8 @@ public:
     virtual void reset() {}
     /// Takes new settings from the slot (any thread but the audio thread). The audio thread picks them up at its next block.
     virtual void configure (const PluginSlot&) {}
+    /// Takes the slot's whole saved state (Plugins.restore). For built-ins the same as configure; a VST3 reloads its state.
+    virtual void restore (const PluginSlot& s) { configure (s); }
     /// The unit's own settings now, as they go in the slot's `winState` (base64). Empty if it has none.
     virtual std::string state() const { return {}; }
     std::atomic<bool> bypass { false };
@@ -41,7 +43,8 @@ namespace Plugins {
     /// A built-in, or a VST3 whose file is on this machine.
     bool isInstalled (const PluginSlot&);
     /// Loads the effect with its settings and bypass. nullptr if it is not on this machine.
-    std::unique_ptr<Unit> make (const PluginSlot&, std::string* error = nullptr);
+    /// `offline`: the unit runs in an export, faster or slower than real time (VST3 plug-ins are told so).
+    std::unique_ptr<Unit> make (const PluginSlot&, std::string* error = nullptr, bool offline = false);
     /// Gives a loaded unit the slot's settings again (Plugins.restore).
     void restore (const PluginSlot&, Unit&);
     /// The unit's current settings, base64, for the slot's `winState` (Plugins.state(of:)).

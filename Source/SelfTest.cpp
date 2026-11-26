@@ -725,11 +725,25 @@ int run (const std::string& folder) {
         {
             auto found = Plugins::installed();
             if (! found.empty()) {
-                const auto& f = found.front();
-                plug.tracks[0].plugins = std::vector<PluginSlot> { Plugins::slotFor (f) };
-                auto through = Exporter::render (plug, MonitorMode::stereo, Stem::full(), 0, resolve);
-                check ("VST3 plug-in loads", rms (through.l, 0.5, 2) > 0.001,
-                       fmt ("%s %s: noise level %.4f through it at its default settings", f.maker.c_str(), f.name.c_str(), rms (through.l, 0.5, 2)));
+                // The first few in maker order: one that will not start here (unlicensed, say) is passed over.
+                std::string tried;
+                bool passed = false;
+                for (size_t i = 0; i < found.size() && i < 6 && ! passed; ++i) {
+                    const auto& f = found[i];
+                    auto slot = Plugins::slotFor (f);
+                    std::string why;
+                    if (! Plugins::make (slot, &why, true)) { tried += (tried.empty() ? "" : "; ") + f.name + ": " + why; continue; }
+                    plug.tracks[0].plugins = std::vector<PluginSlot> { slot };
+                    auto through = Exporter::render (plug, MonitorMode::stereo, Stem::full(), 0, resolve);
+                    const double level = rms (through.l, 0.5, 2);
+                    if (level > 0.001) {
+                        check ("VST3 plug-in loads", true, fmt ("%s %s: noise level %.4f through it at its default settings", f.maker.c_str(), f.name.c_str(), level));
+                        passed = true;
+                    } else {
+                        tried += (tried.empty() ? "" : "; ") + f.name + fmt (": silent (%.5f)", level);
+                    }
+                }
+                if (! passed) check ("VST3 plug-in loads", false, std::to_string (found.size()) + " found, none passed sound: " + tried);
             } else {
                 std::printf ("SKIP  VST3 plug-in loads - %s\n", Vst3::available() ? "no VST3 effect installed" : "VST3 hosting is not in this build");
             }

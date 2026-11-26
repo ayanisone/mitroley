@@ -410,14 +410,14 @@ std::string Plugins::state (uint32_t subtype, const std::map<int, float>& v) {
 std::string Plugins::state (const Unit& u) { return u.state(); }
 
 void Plugins::restore (const PluginSlot& s, Unit& u) {
-    u.configure (s);
+    u.restore (s);
     u.bypass = s.bypass;
 }
 
-std::unique_ptr<Unit> Plugins::make (const PluginSlot& s, std::string* error) {
+std::unique_ptr<Unit> Plugins::make (const PluginSlot& s, std::string* error, bool offline) {
     std::unique_ptr<Unit> u;
     if (s.vst3) {
-        u = Vst3::make (s, error);
+        u = Vst3::make (s, error, offline);
         if (! u) return nullptr;
         u->vst3 = *s.vst3;
     } else if (isBuiltIn (s)) {
