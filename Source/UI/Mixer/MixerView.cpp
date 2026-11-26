@@ -28,6 +28,7 @@ public:
         addChild (&bubbleLayer);
         bubbleLayer.setOnTop (true);
         if (auto* pp = dynamic_cast<Panel*> (panel.get())) pp->refit = [this] { place(); };
+        setAcceptsKeystrokes (true);
     }
     void resized() override { place(); bubbleLayer.setBounds (localBounds()); }
     void place() {
@@ -44,6 +45,11 @@ public:
         if (! panel->bounds().contains (e.position)) owner.closePopover();
     }
     bool mouseWheel (const visage::MouseEvent&) override { return true; }
+    bool keyPress (const visage::KeyEvent& k) override {
+        if (k.keyCode() != visage::KeyCode::Escape) return false;
+        owner.closePopover();
+        return true;
+    }
     void showBubble (const visage::Frame* from, const std::string& t, visage::Point p) override {
         auto b = translate (from, { p.x, p.y, 0, 0 }, this);
         bubbleLayer.set (t, { b.x(), b.y() });
@@ -218,6 +224,8 @@ void MixerView::popover (const visage::Frame* from, visage::Bounds anchor, std::
     layer->setOnTop (true);
     layer->setBounds (top->localBounds());
     layer->redrawAll();
+    // Escape closes it.
+    layer->requestKeyboardFocus();
 }
 
 void MixerView::closePopover() {
