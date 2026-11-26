@@ -365,6 +365,38 @@ void Slide::mouseUp (const visage::MouseEvent&) {
     redraw();
 }
 
+// MARK: - Pill and Switch
+
+void Pill::draw (visage::Canvas& c) {
+    float o = enabled() ? 1.0f : 0.4f;
+    float inset = pressed ? 0.02f : 0;
+    float x = width() * inset, y = height() * inset, w = width() - 2 * x, h = height() - 2 * y;
+    c.setColor (vc (Theme::raised().mix (black (1), pressed ? 0.08 : 0).opacity (o)));
+    c.roundedRectangle (x, y, w, h, h / 2);
+    if (hover && enabled()) { c.setColor (vc (white (0.05))); c.roundedRectangle (x, y, w, h, h / 2); }
+    auto f = face (12, true);
+    float tw = textWidth (label, f), iw = symbol ? 14.0f : 0.0f, tx = x + (w - tw - iw) / 2;
+    if (symbol) icon (c, *symbol, tx + 5, y + h / 2, 9, white (o));
+    c.setColor (vc (white (o)));
+    drawText (c, label, f, visage::Font::kLeft, tx + iw, y, tw + 2, h);
+}
+
+float Pill::preferred() const { return textWidth (label, face (12, true)) + 24 + (symbol ? 14.0f : 0.0f); }
+
+void Switch::draw (visage::Canvas& c) {
+    bool lit = on();
+    float w = 30, h = 17, y = (height() - h) / 2;
+    c.setColor (vc (lit ? Theme::accent() : white (0.14)));
+    c.roundedRectangle (0, y, w, h, h / 2);
+    float k = h - 4, kx = lit ? w - k - 2 : 2;
+    c.setColor (vc (black (0.3)));
+    c.roundedRectangleShadow (kx, y + 2.5f, k, k, k / 2, 3);
+    c.setColor (vc (white (1)));
+    dot (c, kx + k / 2, y + h / 2, k / 2);
+    c.setColor (vc (Theme::primary()));
+    drawText (c, label, face (12), visage::Font::kLeft, w + 10, 0, width() - w - 10, height());
+}
+
 // MARK: - Menu
 
 Menu& Menu::item (const std::string& name, std::function<void()> action, bool enabled, bool ticked) {

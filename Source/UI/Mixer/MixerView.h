@@ -16,6 +16,9 @@ class PopoverLayer;
 class StyleSwitch;
 }
 
+/// The master bus panel on its own, for whoever shows it in a popover of their own.
+std::unique_ptr<visage::Frame> makeMasterPanel (Store&);
+
 class MixerView : public visage::Frame, public mixer::Host {
 public:
     /// `header`: its own header line with the track count and the Console / Cards switch. Leave it off when the dock
@@ -24,6 +27,9 @@ public:
     ~MixerView() override;
 
     void setStyle (const std::string& style);   // "console" or "classic"
+    /// Opens the master bus panel (MasterPanel.swift) next to `anchor`, a rectangle in `from`'s coordinates. On the Mac
+    /// it opens from the output meter in the transport bar.
+    void openMasterPanel (const visage::Frame* from, visage::Bounds anchor);
     std::string style() const;
 
     void draw (visage::Canvas&) override;

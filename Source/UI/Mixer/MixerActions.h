@@ -49,8 +49,26 @@ std::optional<std::string> presetOf (const std::optional<std::vector<PluginSlot>
 /// One sound for a whole bus, in place of the one it had (nullptr: none).
 void applyPresetToGroup (Store&, const Uuid& group, const SoundPreset*);
 
+/// The master rack (Effects.swift withEffect, removeEffect): changes one effect, adding it if it is not there yet.
+void withEffect (Project&, EffectKind, const std::function<void (Effect&)>& change);
+void removeEffect (Project&, EffectKind);
+
+/// What the master bus measures while playing (Player.swift's LoudnessMeter), for the master panel.
+struct Loudness {
+    std::optional<double> integrated, momentary, shortTerm, truePeak;
+    double compressor = 0, limiter = 0;   // gain reduction now, dB (0 or less)
+};
+
 /// Things the mixer calls that live in other parts of the port. Set them where those parts are wired up.
 struct Hooks {
+    /// The master bus's loudness and gain reduction. Unset: the panel shows dashes.
+    static inline std::function<Loudness()> loudness;
+    static inline std::function<void()> resetLoudness;
+    /// MasterPanel's "Measure full mix" (Exporter.measure): renders the session and returns one row per format
+    /// (name, LUFS or none when silent, true peak). Runs on its own thread; `done` is called on the UI thread.
+    /// Unset: the button is not shown.
+    struct MixMeasure { std::string name; std::optional<double> lufs; double truePeak = -99; };
+    static inline std::function<void (Store&, std::function<void (std::vector<MixMeasure>, std::string problem)> done)> measureMix;
     /// A preset's chain as plug-in slots, each already holding its settings. Unset: slots carrying the codes, names and
     /// preset name, with no state (the engine reads the settings from soundPresets()).
     static inline std::function<std::vector<PluginSlot> (const SoundPreset&)> presetSlots;

@@ -99,7 +99,7 @@ visage::Path arcPath (float cx, float cy, float r, float fromDeg, float toDeg);
 void strokePath (visage::Canvas&, const visage::Path&, float width, std::vector<float> dash = {}, bool roundCaps = true);
 
 /// Small icons drawn in lines, in the current colour, centred in a box (SF Symbols the mixer uses).
-enum class Icon { duck, cube, cubeFill, merge, ellipsis, arrowRight, wand, sliders, levels };
+enum class Icon { plus, duck, cube, cubeFill, merge, ellipsis, arrowRight, wand, sliders, levels };
 void icon (visage::Canvas&, Icon, float cx, float cy, float size, Colour);
 
 /// The face of a small console key (Console.swift KeyFace): quiet when off, filled with its colour when on.

@@ -109,6 +109,16 @@ MixerView::MixerView (Store& s, bool h) : store (s), header (h) {
     bubble->setOnTop (true);
     setPalette (&palette);
     token = store.listen ([this] { sync(); });
+#ifdef MT_MIXER_PREVIEW
+    // MOMOLAY_PREVIEW_MASTER=1 opens the master panel over the master strip, to look at it before the transport has its meter.
+    char* v = nullptr;
+    size_t n = 0;
+    if (_dupenv_s (&v, &n, "MOMOLAY_PREVIEW_MASTER") == 0 && v != nullptr) {
+        auto alive = aliveToken();
+        visage::runOnEventThread ([this, alive] { if (! alive.expired()) openMasterPanel (this, { width() - 80, height() - 40, 2, 2 }); });
+    }
+    free (v);
+#endif
 }
 
 MixerView::~MixerView() {
@@ -187,6 +197,10 @@ void MixerView::draw (visage::Canvas& c) {
                   face (12), visage::Font::kCenter, 0, mid + 10, width(), 18);
     }
 }
+
+std::unique_ptr<visage::Frame> makeMasterPanel (Store& s) { return mixer::makeMasterPanel (s); }
+
+void MixerView::openMasterPanel (const visage::Frame* from, visage::Bounds anchor) { popover (from, anchor, mixer::makeMasterPanel (store)); }
 
 void MixerView::showBubble (const visage::Frame* from, const std::string& t, visage::Point at) {
     auto b = translate (from, { at.x, at.y, 0, 0 }, this);

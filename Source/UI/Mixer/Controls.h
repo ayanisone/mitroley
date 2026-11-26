@@ -164,6 +164,24 @@ private:
     static constexpr float knob = 12;
 };
 
+/// A pill-shaped button (DesignSystem.swift PillButtonStyle).
+class Pill : public Control {
+public:
+    std::string label;
+    std::optional<Icon> symbol;
+    std::function<bool()> enabled = [] { return true; };
+    void draw (visage::Canvas&) override;
+    float preferred() const;
+};
+
+/// A small on/off switch, with its label to the right.
+class Switch : public Control {
+public:
+    std::function<bool()> on = [] { return false; };
+    std::string label;
+    void draw (visage::Canvas&) override;
+};
+
 /// A right-click menu: entries, separators, headings and sub-menus, each entry with what it does.
 class Menu {
 public:

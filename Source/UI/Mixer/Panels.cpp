@@ -20,44 +20,6 @@ void Panel::draw (visage::Canvas& c) {
 
 namespace {
 
-/// A pill-shaped button (DesignSystem.swift PillButtonStyle).
-class Pill : public Control {
-public:
-    std::string label;
-    std::function<bool()> enabled = [] { return true; };
-    void draw (visage::Canvas& c) override {
-        float o = enabled() ? 1.0f : 0.4f;
-        float inset = pressed ? 0.02f : 0;
-        float x = width() * inset, y = height() * inset, w = width() - 2 * x, h = height() - 2 * y;
-        c.setColor (vc (Theme::raised().mix (black (1), pressed ? 0.08 : 0).opacity (o)));
-        c.roundedRectangle (x, y, w, h, h / 2);
-        if (hover && enabled()) { c.setColor (vc (white (0.05))); c.roundedRectangle (x, y, w, h, h / 2); }
-        c.setColor (vc (white (o)));
-        drawText (c, label, face (12, true), visage::Font::kCenter, x, y, w, h);
-    }
-    float preferred() const { return textWidth (label, face (12, true)) + 24; }
-};
-
-/// A small on/off switch.
-class Switch : public Control {
-public:
-    std::function<bool()> on = [] { return false; };
-    std::string label;
-    void draw (visage::Canvas& c) override {
-        bool lit = on();
-        float w = 30, h = 17, y = (height() - h) / 2;
-        c.setColor (vc (lit ? Theme::accent() : white (0.14)));
-        c.roundedRectangle (0, y, w, h, h / 2);
-        float k = h - 4, kx = lit ? w - k - 2 : 2;
-        c.setColor (vc (black (0.3)));
-        c.roundedRectangleShadow (kx, y + 2.5f, k, k, k / 2, 3);
-        c.setColor (vc (white (1)));
-        dot (c, kx + k / 2, y + h / 2, k / 2);
-        c.setColor (vc (Theme::primary()));
-        drawText (c, label, face (12), visage::Font::kLeft, w + 10, 0, width() - w - 10, height());
-    }
-};
-
 /// A plate that opens a menu of choices: what is chosen, and the up-down chevron.
 class Chooser : public Control {
 public:

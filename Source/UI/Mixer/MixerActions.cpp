@@ -239,6 +239,27 @@ void setDucking (Store& s, const Uuid& id, bool on, std::optional<double> depth,
     }).detach();
 }
 
+// MARK: - Master rack (Effects.swift)
+
+void withEffect (Project& p, EffectKind kind, const std::function<void (Effect&)>& change) {
+    auto r = p.effects();
+    auto it = std::find_if (r.begin(), r.end(), [&] (const Effect& e) { return e.kind == kind; });
+    if (it != r.end()) change (*it);
+    else {
+        Effect e;
+        e.kind = kind;
+        change (e);
+        r.push_back (e);
+    }
+    p.setRack (r);
+}
+
+void removeEffect (Project& p, EffectKind kind) {
+    auto r = p.effects();
+    r.erase (std::remove_if (r.begin(), r.end(), [&] (const Effect& e) { return e.kind == kind; }), r.end());
+    p.setRack (r);
+}
+
 // MARK: - Presets (SoundPresets.swift)
 
 namespace {

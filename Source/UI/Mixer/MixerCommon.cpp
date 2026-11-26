@@ -226,6 +226,9 @@ void icon (visage::Canvas& c, Icon which, float cx, float cy, float s, Colour co
     float u = s / 10;   // the icons are drawn on a 10 by 10 grid
     auto line = [&] (float x0, float y0, float x1, float y1, float w = 1.2f) { c.segment (cx + x0 * u, cy + y0 * u, cx + x1 * u, cy + y1 * u, w * std::max (1.0f, u), true); };
     switch (which) {
+        case Icon::plus:
+            line (-3.5f, 0, 3.5f, 0, 1.4f); line (0, -3.5f, 0, 3.5f, 1.4f);
+            break;
         case Icon::duck:   // arrow.down.to.line.compact
             line (0, -4, 0, 1.4f);
             line (-2.4f, -1, 0, 1.6f);
