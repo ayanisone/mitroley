@@ -20,9 +20,8 @@ The self-test folder needs `click.wav` and `noise.wav`, as on the Mac.
 
 ## Licence note
 
-JUCE is dual-licensed (AGPLv3 or a commercial licence). Using it for free means releasing mitroley under the AGPLv3
-(or a compatible licence). The Mac repo's LICENSE file still reads "All rights reserved", so it should be changed
-to the AGPLv3 before a Windows build is shipped; otherwise a JUCE commercial licence is needed.
+JUCE is dual-licensed (AGPLv3 or a commercial licence). mitroley is closed source, so shipping it needs a JUCE
+licence (the free Starter tier covers small revenue). Nothing changes for building and testing.
 
 ## Status by Swift file
 
