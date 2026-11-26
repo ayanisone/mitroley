@@ -1,5 +1,6 @@
 #include "SelfTest.h"
 #include "Model/Model.h"
+#include "Media/Media.h"
 #include <cstdio>
 
 extern "C" {
@@ -52,6 +53,39 @@ int run (const std::string& folder) {
         bool lgpl = startsWith (licence, "LGPL") && startsWith (formatLicence, "LGPL") && startsWith (codecLicence, "LGPL");
         check ("FFmpeg loads and is an LGPL build", lgpl && (avformat_version() >> 16) >= 62,
                licence + ", avformat " + std::to_string (avformat_version() >> 16) + "." + std::to_string ((avformat_version() >> 8) & 0xff));
+    }
+
+    // Decoding: a mono 44.1 kHz file comes back at 48 kHz on both sides, the same length and level.
+    auto base = pathFrom (folder);
+    if (std::filesystem::exists (base / "tone44k.wav")) {
+        std::string err;
+        auto a = Media::decodeAudio (base / "tone44k.wav", &err);
+        double rms = 0;
+        bool same = a.has_value();
+        if (a) {
+            size_t from = (size_t) (0.5 * Media::sampleRate), to = (size_t) (1.5 * Media::sampleRate);
+            for (size_t i = from; i < to; ++i) { rms += (double) a->left[i] * a->left[i]; same = same && a->left[i] == a->right[i]; }
+            rms = std::sqrt (rms / (double) (to - from));
+        }
+        double want = std::pow (10.0, -12.0 / 20) / std::sqrt (2.0);
+        check ("decodes any rate to 48 kHz stereo", a && std::abs (a->duration() - 2.0) < 0.002 && same && std::abs (20 * std::log10 (rms / want)) < 0.1,
+               a ? fmt ("%.4f s, %s, level %.2f dB from the source", a->duration(), same ? "both sides alike" : "sides differ", 20 * std::log10 (rms / want)) : err);
+    } else {
+        check ("decodes any rate to 48 kHz stereo", false, "tone44k.wav missing: run tools/make-testdata.ps1");
+    }
+
+    // Video: frames land on the time asked for, and the film's own sound decodes.
+    if (std::filesystem::exists (base / "film.mp4")) {
+        Media::VideoReader v (base / "film.mp4");
+        auto info = v.info();
+        auto f1 = v.frameAt (1.0), f2 = v.frameAt (1.04), back = v.frameAt (0.52, 160, 160);
+        auto sound = Media::decodeAudio (base / "film.mp4");
+        bool ok = v.ok() && std::abs (info.fps - 25) < 0.01 && info.width == 320 && std::abs (f1.time - 1.0) < 0.001 && std::abs (f2.time - 1.04) < 0.001
+                  && f1.rgba != f2.rgba && std::abs (back.time - 0.52) < 0.001 && back.width == 160 && back.height == 90 && sound && std::abs (sound->duration() - 3) < 0.05;
+        check ("reads video frames exactly", ok, fmt ("%.2f fps %dx%d, frame at 1.00 s is %.3f, at 1.04 s is %.3f, back to %.3f at %dx%d, sound %.2f s",
+                                                       info.fps, info.width, info.height, f1.time, f2.time, back.time, back.width, back.height, sound ? sound->duration() : 0.0));
+    } else {
+        check ("reads video frames exactly", false, "film.mp4 missing: run tools/make-testdata.ps1");
     }
 
     std::printf ("%s\n", failures == 0 ? "ALL PASSED" : (std::to_string (failures) + " FAILED").c_str());

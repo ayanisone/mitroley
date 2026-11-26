@@ -46,6 +46,7 @@ file(GLOB FFMPEG_DLLS ${FFMPEG_DIR}/bin/*.dll)
 file(GLOB_RECURSE MOMOLAY_CORE CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Base/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Media/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engine/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Store.cpp
