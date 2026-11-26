@@ -60,6 +60,7 @@ public:
 
     void draw (visage::Canvas& c) override {
         if (! drawn) return;
+        c.setColor (0xffffffff);
         c.image (drawn->data(), (int) drawn->size(), 0, 0, width(), height());
     }
 
@@ -163,6 +164,7 @@ void Backdrop::draw (visage::Canvas& c) {
 }
 
 void Backdrop::wake() {
+    lastLevelCheck = 0;   // the level may have changed
     if (polling || ! isRunning()) {
         polling = false;
         nextDue = nowSeconds();

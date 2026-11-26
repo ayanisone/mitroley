@@ -24,6 +24,8 @@ float textWidth (const std::string& text, float size, bool semibold = false);
 /// Text drawn on one line, vertically centred in the box.
 void drawText (visage::Canvas&, const std::string& text, float size, bool semibold, visage::Color, float x, float y, float w, float h,
                visage::Font::Justification = visage::Font::kLeft);
+/// Breaks text into lines no wider than maxWidth, at spaces.
+std::vector<std::string> wrapText (const std::string& text, float size, float maxWidth, bool semibold = false);
 /// Small capitals with a little tracking (SectionTitle, LUFS under the meter).
 void drawTracked (visage::Canvas&, const std::string& text, float size, float tracking, visage::Color, float x, float y, float w, float h,
                   visage::Font::Justification = visage::Font::kLeft);
@@ -35,6 +37,8 @@ namespace Look {
     /// The main window's native handle (an HWND on Windows), once it is shown. Set by MainWindow.
     void setNativeWindow (void*);
     void* nativeWindow();
+    /// A dark title bar in the theme's own dark, so a window reads as one piece.
+    void styleTitleBar (void* nativeWindow);
 
     /// How much the backdrop moves (Flag.swift MotionLevel).
     enum class Motion { automatic, smooth, light, still };

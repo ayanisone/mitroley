@@ -117,6 +117,7 @@ public:
     /// For choices that are heavy to apply: the highlight lands first, then onSelect is called.
     void setSettleFirst (bool s) { settleFirst = s; }
     float idealWidth() const { return segment * (float) labels.size() + 6; }
+    void setSegmentWidth (float w) { if (w != segment) { segment = w; x.snap (centre (chosen)); redraw(); } }
     float idealHeight() const { return pillHeight + 6; }
 
     void draw (visage::Canvas&) override;

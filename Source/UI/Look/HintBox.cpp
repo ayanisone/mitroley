@@ -3,20 +3,6 @@
 
 namespace mt {
 
-namespace {
-std::vector<std::string> wrap (const std::string& text, float size, float maxWidth) {
-    std::vector<std::string> out;
-    std::string line;
-    for (auto& word : split (text, ' ')) {
-        auto trial = line.empty() ? word : line + " " + word;
-        if (! line.empty() && textWidth (trial, size) > maxWidth) { out.push_back (line); line = word; }
-        else line = trial;
-    }
-    if (! line.empty()) out.push_back (line);
-    return out;
-}
-}
-
 HintBox::HintBox() : clock ([this] (double dt) {
     bool m = alpha.step (dt);
     redraw();
@@ -44,7 +30,7 @@ void HintBox::update() {
     if (text != shownText) {
         shownText = text;
         // 420 at most, with the symbol and the padding inside.
-        lines = wrap (text, 12, 420 - 22 - 18);
+        lines = wrapText (text, 12, 420 - 22 - 18);
         float tw = 0;
         for (auto& l : lines) tw = std::max (tw, textWidth (l, 12));
         boxW = std::ceil (tw) + 11 + 11 + 18;

@@ -2,6 +2,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 #endif
 
 namespace mt {
@@ -49,6 +51,18 @@ void drawText (visage::Canvas& c, const std::string& text, float size, bool semi
     c.text (text, uiFont (size, semibold), j, x, y, w, h);
 }
 
+std::vector<std::string> wrapText (const std::string& text, float size, float maxWidth, bool semibold) {
+    std::vector<std::string> out;
+    std::string line;
+    for (auto& word : split (text, ' ')) {
+        auto trial = line.empty() ? word : line + " " + word;
+        if (! line.empty() && textWidth (trial, size, semibold) > maxWidth) { out.push_back (line); line = word; }
+        else line = trial;
+    }
+    if (! line.empty()) out.push_back (line);
+    return out;
+}
+
 void drawTracked (visage::Canvas& c, const std::string& text, float size, float tracking, visage::Color colour, float x, float y, float w, float h,
                   visage::Font::Justification j) {
     auto chars = toU32 (text);
@@ -79,6 +93,22 @@ namespace Look {
     void setNativeWindow (void* w) { native = w; }
     void* nativeWindow() { return native; }
 
+    void styleTitleBar (void* w) {
+#ifdef _WIN32
+        auto hwnd = (HWND) w;
+        if (! hwnd) return;
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute (hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof (dark));
+        const auto bg = Theme::bg();
+        COLORREF caption = RGB ((int) (bg.red() * 255), (int) (bg.green() * 255), (int) (bg.blue() * 255));
+        DwmSetWindowAttribute (hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof (caption));
+        const auto ink = Theme::current().ink.opacity (0.56);
+        auto mixed = [&] (float i, float b) { return (int) std::lround ((i * ink.alpha() + b * (1 - ink.alpha())) * 255); };
+        COLORREF text = RGB (mixed (ink.red(), bg.red()), mixed (ink.green(), bg.green()), mixed (ink.blue(), bg.blue()));
+        DwmSetWindowAttribute (hwnd, 36 /* DWMWA_TEXT_COLOR */, &text, sizeof (text));
+#endif
+    }
+
     Motion chosenMotion() {
         auto v = prefs ? prefs->string ("motionLevel", "auto") : std::string ("auto");
         if (v == "smooth") return Motion::smooth;
@@ -95,14 +125,14 @@ namespace Look {
 
     Motion automaticMotion() {
 #ifdef _WIN32
-        static const bool small = [] {
+        static const bool modest = [] {
             SYSTEM_INFO si {};
             GetSystemInfo (&si);
             MEMORYSTATUSEX mem { sizeof (MEMORYSTATUSEX) };
             GlobalMemoryStatusEx (&mem);
             return si.dwNumberOfProcessors <= 4 || mem.ullTotalPhys <= 8ull * 1073741824ull;
         }();
-        if (small) return Motion::light;
+        if (modest) return Motion::light;
         SYSTEM_POWER_STATUS ps {};
         if (GetSystemPowerStatus (&ps) && ps.ACLineStatus == 0) return Motion::light;   // on battery
 #endif

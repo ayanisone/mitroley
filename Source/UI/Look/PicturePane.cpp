@@ -156,6 +156,7 @@ void FilmView::draw (visage::Canvas& c) {
     if (frame) {
         // Drawn at the size it was decoded for, one pixel to one pixel, centred.
         const float dpi = dpiScale(), fw = frameW / dpi, fh = frameH / dpi;
+        c.setColor (0xffffffff);
         c.image (frame->data(), (int) frame->size(), std::round ((width() - fw) / 2), std::round ((height() - fh) / 2), fw, fh);
     } else if (! videoPath.empty() && ! matte) {
         c.setColor (black (0.35f));

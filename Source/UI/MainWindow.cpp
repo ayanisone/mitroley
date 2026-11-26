@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "UI/Look/ThemePicker.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -39,6 +40,7 @@ public:
         return std::move (content);
     }
     void draw (visage::Canvas& c) override {
+        if (! styled && window()) { styled = true; Look::styleTitleBar (window()->nativeHandle()); }
         c.setColor (vc (Theme::current().panel));
         c.fill (0, 0, width(), height());
     }
@@ -47,6 +49,7 @@ public:
 private:
     std::unique_ptr<visage::Frame> content;
     std::function<void()> onClosed;
+    bool styled = false;
 };
 
 // MARK: - Resize handles
@@ -181,6 +184,15 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     browser.hold (std::make_unique<Placeholder> ("Library"));
     timeline.hold (std::make_unique<Placeholder> ("Timeline"));
     side.hold (std::make_unique<Placeholder> ("Inspector"));
+    // Until the Settings sheet exists: MOMOLAY_SHOW_THEMES=1 puts the theme picker in the side panel to try it.
+    if (getenv ("MOMOLAY_SHOW_THEMES")) {
+        auto holder = std::make_unique<visage::Frame>();
+        auto pick = std::make_unique<ThemePicker> (store);
+        auto* raw = pick.get();
+        holder->onResize() += [raw, h = holder.get()] { raw->setBounds (14, 14, h->width() - 28, h->height() - 28); };
+        holder->addChild (std::move (pick));
+        side.hold (std::move (holder));
+    }
 
     picture.onPopOut = [this] (bool out) { popOutPicture (out); };
     dock.onPopOut = [this] (const std::string& w) { popOutDock (w); };
@@ -294,18 +306,7 @@ void MainWindow::styleTitleBar() {
     Look::setNativeWindow (window()->nativeHandle());
     if (titleStyled) return;
     titleStyled = true;
-    auto hwnd = (HWND) window()->nativeHandle();
-    // A dark title bar in the theme's own dark, so the window reads as one piece.
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute (hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof (dark));
-    const auto bg = Theme::bg();
-    COLORREF caption = RGB ((int) (bg.red() * 255), (int) (bg.green() * 255), (int) (bg.blue() * 255));
-    DwmSetWindowAttribute (hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof (caption));
-    const auto ink = Theme::secondary();
-    COLORREF text = RGB ((int) (ink.red() * 255 * ink.alpha() + bg.red() * 255 * (1 - ink.alpha())),
-                         (int) (ink.green() * 255 * ink.alpha() + bg.green() * 255 * (1 - ink.alpha())),
-                         (int) (ink.blue() * 255 * ink.alpha() + bg.blue() * 255 * (1 - ink.alpha())));
-    DwmSetWindowAttribute (hwnd, 36 /* DWMWA_TEXT_COLOR */, &text, sizeof (text));
+    Look::styleTitleBar (window()->nativeHandle());
 #endif
 }
 
