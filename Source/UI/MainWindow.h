@@ -1,19 +1,20 @@
 #pragma once
-#include <visage/app.h>
-#include "Store.h"
-#include "UI/Theme.h"
+#include "UI/Look/Look.h"
+#include "UI/Look/Backdrop.h"
+#include "UI/Look/Glass.h"
+#include "UI/Look/Controls.h"
+#include "UI/Look/HintBox.h"
+#include "UI/Look/PicturePane.h"
+#include "UI/Look/Dock.h"
 
 namespace mt {
 
-/// Turns a theme colour into Visage's.
-inline visage::Color vc (Colour c) { return visage::Color (c.argb()); }
+class PopOutWindow;
 
-/// The window's text face: Segoe UI Variable (Windows 11's system face, the nearest to SF Pro), else Segoe UI.
-visage::Font uiFont (float size, bool semibold = false);
-
-/// The whole window (MainView.swift): backdrop behind everything; the library browser down the left; the picture
+/// The whole window (MainView.swift): the backdrop behind everything; the library browser down the left; the picture
 /// top centre with its tool strip and floating transport; the timeline under it; the dock (mixer or library) under
-/// that; the inspector or Claude panel down the right. Each region is a slot the parts are mounted in.
+/// that; the inspector or Claude panel down the right. Each region is a glass slot the parts are mounted in: a part
+/// draws on a clear background and the slot gives it the frosted panel, the hairline and its place.
 class MainWindow : public visage::ApplicationWindow {
 public:
     MainWindow (Store&);
@@ -23,17 +24,45 @@ public:
     bool keyPress (const visage::KeyEvent&) override;
 
     void setTimeline (std::unique_ptr<visage::Frame>);
-    void setDock (std::unique_ptr<visage::Frame>);
-    void setBrowser (std::unique_ptr<visage::Frame>);
-    void setSide (std::unique_ptr<visage::Frame>);
-    void setPicture (std::unique_ptr<visage::Frame>);
+    void setDock (std::unique_ptr<visage::Frame>);          // the mixer, docked under the timeline
+    void setDockLibrary (std::unique_ptr<visage::Frame>);   // the library when it is docked there instead
+    void setBrowser (std::unique_ptr<visage::Frame>);       // the library down the left side
+    void setSide (std::unique_ptr<visage::Frame>);          // the inspector or Claude panel down the right
+    void setPicture (std::unique_ptr<visage::Frame>);       // replaces the film view; tools and transport stay
+
+    PicturePane& picturePane() { return picture; }
+    TransportBar& transport() { return picture.transport(); }
+    Backdrop& backdrop() { return flag; }
 
     Store& store;
 
+    /// Room kept at the top of the side panel for the toolbar.
+    static constexpr float toolbarHeight = 44;
+
 private:
-    void mount (std::unique_ptr<visage::Frame>& slot, std::unique_ptr<visage::Frame> part);
-    std::unique_ptr<visage::Frame> browser, picture, timeline, dock, side;
+    class Handle;
+    class Toolbar;
+    class Toast;
+    void storeChanged();
+    void layout();
+    void popOutDock (const std::string& which);
+    void popOutPicture (bool out);
+    void styleTitleBar();
+
+    Backdrop flag;
+    GlassSlot browser, timeline, side;
+    PicturePane picture;
+    DockPanel dock;
+    std::unique_ptr<Handle> pictureHandle, dockHandle, browserHandle;
+    std::unique_ptr<Toolbar> toolbar;
+    std::unique_ptr<Toast> toast;
+    HintBox hints;
+    ValueBubble bubble;
+    std::unique_ptr<PopOutWindow> dockWindow, pictureWindow;
+    std::string theme, title;
     int listenToken = 0;
+    float timelineHeight = 380;
+    bool titleStyled = false;
 };
 
 } // namespace mt

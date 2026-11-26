@@ -1,80 +1,374 @@
 #include "MainWindow.h"
+#include "UI/Look/ThemePicker.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <dwmapi.h>
+#endif
 
 namespace mt {
 
-visage::Font uiFont (float size, bool semibold) {
-    static const std::string face = [] {
-        for (auto f : { "C:/Windows/Fonts/SegUIVar.ttf", "C:/Windows/Fonts/segoeui.ttf" })
-            if (std::filesystem::exists (f)) return std::string (f);
-        return std::string();
-    }();
-    static const std::string bold = std::filesystem::exists ("C:/Windows/Fonts/seguisb.ttf") ? "C:/Windows/Fonts/seguisb.ttf" : face;
-    return visage::Font (size, semibold ? bold : face);
-}
-
 namespace {
-/// Stands in for a part of the window that has not been ported yet: a glass panel with its name.
+/// Stands in for a part of the window that has not been ported yet: its name on the glass.
 class Placeholder : public visage::Frame {
 public:
-    explicit Placeholder (std::string n) : name (std::move (n)) {}
-    void draw (visage::Canvas& c) override {
-        c.setColor (vc (Theme::panel()));
-        c.roundedRectangle (3, 3, width() - 6, height() - 6, 10);
-        c.setColor (vc (Theme::line()));
-        c.roundedRectangleBorder (3, 3, width() - 6, height() - 6, 10, 1);
-        c.setColor (vc (Theme::tertiary()));
-        c.text (name, uiFont (13), visage::Font::kCenter, 0, 0, width(), height());
-    }
+    explicit Placeholder (std::string n) : name (std::move (n)) { setIgnoresMouseEvents (true, false); }
+    void draw (visage::Canvas& c) override { drawText (c, name, 13, false, vc (Theme::tertiary()), 0, 0, width(), height(), visage::Font::kCenter); }
     std::string name;
 };
 }
 
-MainWindow::MainWindow (Store& s) : store (s) {
-    Theme::setCurrent (store.theme);
+// MARK: - A window of its own
+
+/// The picture, the mixer or the library moved into a window of its own. Closing it gives the part back.
+class PopOutWindow : public visage::ApplicationWindow {
+public:
+    PopOutWindow (const std::string& title, std::unique_ptr<visage::Frame> part, std::function<void()> closed)
+        : content (std::move (part)), onClosed (std::move (closed)) {
+        setTitle (title);
+        if (content) addChild (content.get());
+        onCloseRequested().set ([this] {
+            auto done = onClosed;
+            // Handled after the window has gone, never inside its own close.
+            if (done) visage::runOnEventThread (done);
+            return true;
+        });
+    }
+    ~PopOutWindow() override { if (content) removeChild (content.get()); }
+    std::unique_ptr<visage::Frame> take() {
+        if (content) removeChild (content.get());
+        return std::move (content);
+    }
+    void draw (visage::Canvas& c) override {
+        if (! styled && window()) { styled = true; Look::styleTitleBar (window()->nativeHandle()); }
+        c.setColor (vc (Theme::current().panel));
+        c.fill (0, 0, width(), height());
+    }
+    void resized() override { if (content) content->setBounds (0, 0, width(), height()); }
+
+private:
+    std::unique_ptr<visage::Frame> content;
+    std::function<void()> onClosed;
+    bool styled = false;
+};
+
+// MARK: - Resize handles
+
+/// An invisible strip over a hairline that moves it: up and down between picture and timeline, or between timeline
+/// and dock, or sideways at the edge of the browser. The drag is measured against the window, never the handle
+/// (which moves as it is dragged).
+class MainWindow::Handle : public visage::Frame {
+public:
+    explicit Handle (bool upDown) : vertical (upDown) {}
+    std::function<void()> onStart, onReset;
+    std::function<void (float)> onDrag;
+    void mouseEnter (const visage::MouseEvent&) override { setCursorStyle (vertical ? visage::MouseCursor::VerticalResize : visage::MouseCursor::HorizontalResize); }
+    void mouseExit (const visage::MouseEvent&) override { if (! down) setCursorStyle (visage::MouseCursor::Arrow); }
+    void mouseDown (const visage::MouseEvent& e) override {
+        if (e.repeatClickCount() == 2) { if (onReset) onReset(); return; }
+        down = true;
+        start = vertical ? e.windowPosition().y : e.windowPosition().x;
+        if (onStart) onStart();
+    }
+    void mouseDrag (const visage::MouseEvent& e) override {
+        if (down && onDrag) onDrag ((vertical ? e.windowPosition().y : e.windowPosition().x) - start);
+    }
+    void mouseUp (const visage::MouseEvent&) override { down = false; }
+
+private:
+    bool vertical, down = false;
+    float start = 0;
+};
+
+// MARK: - Toolbar
+
+/// The window's buttons, a glass capsule at the top right: the mixer, the library, Claude, export, settings and the
+/// side panel.
+class MainWindow::Toolbar : public GlassPanel {
+public:
+    explicit Toolbar (Store& s) : GlassPanel (Kind::floating, Shape::capsule), store (s) {
+        add (Icon::sliders, "Mixer under the timeline: faders, buses, routing and sidechain (Ctrl+Alt+M)", [this] { store.toggleDock ("mixer"); });
+        add (Icon::sidebarLeft, "Library down the left side: your own sounds, ready to drag onto a track (Ctrl+Alt+L)", [this] {
+            store.browser = ! store.browser;
+            if (store.browser && store.dock == "library") store.dock.clear();
+            store.changed();
+        });
+        add (Icon::sparkle, "Let Claude fit the sound to the picture (Ctrl+K)", [this] { store.showClaude = ! store.showClaude; store.changed(); });
+        add (Icon::share, "Export the mix (Ctrl+E)", [this] { store.showExport = true; store.changed(); });
+        add (Icon::gear, "Settings (Ctrl+,)", [this] { store.showSettings = true; store.changed(); });
+        add (Icon::sidebarRight, "", [this] { store.toggleSide(); });
+        Hints::attach (*buttons.back(), [this] {
+            return std::string (store.sideOpen() ? "Put the panel on the right away, for more room (Ctrl+Alt+I)" : "Bring back the panel on the right (Ctrl+Alt+I)");
+        });
+    }
+    static constexpr float cell = 34, h = 34;
+    float idealWidth() const { return cell * (float) buttons.size() + 8; }
+    void resized() override {
+        GlassPanel::resized();
+        for (size_t i = 0; i < buttons.size(); ++i) buttons[i]->setBounds (4 + cell * (float) i, 0, cell, h);
+    }
+    void refresh() {
+        for (auto& b : buttons) b->setColour (white (0.88f));
+        // Lit while what it opens is open.
+        buttons[0]->setColour (store.dock == "mixer" ? vc (Theme::accent()) : white (0.88f));
+        buttons[1]->setColour (store.browser ? vc (Theme::accent()) : white (0.88f));
+        buttons[2]->setColour (store.showClaude ? vc (Theme::accent()) : white (0.88f));
+    }
+
+private:
+    void add (Icon i, const std::string& hint, std::function<void()> f) {
+        auto b = std::make_unique<IconButton> (i, 13);
+        b->onClick = std::move (f);
+        b->setPressScale (0.9f);
+        b->setWeight (1.2f);
+        if (! hint.empty()) Hints::attach (*b, hint);
+        addChild (b.get());
+        buttons.push_back (std::move (b));
+    }
+    Store& store;
+    std::vector<std::unique_ptr<IconButton>> buttons;
+};
+
+// MARK: - Toast
+
+/// A word from the app, at the top centre for a few seconds (store.say).
+class MainWindow::Toast : public visage::Frame, private visage::EventTimer {
+public:
+    Toast() { setIgnoresMouseEvents (true, false); setOnTop (true); setVisible (false); }
+    void show (const mt::Toast& t, float windowWidth) {
+        text = t.text; error = t.isError; shownAt = t.at;
+        const float w = std::ceil (textWidth (text, 12.5f, true)) + 28, h = 34;
+        setBounds (std::round (windowWidth / 2 - w / 2) - 20, 10 - 6, w + 40, h + 32);
+        setVisible (true);
+        redraw();
+        startTimer (250);
+    }
+    void timerCallback() override {
+        if (nowSeconds() - shownAt > 3.0) { setVisible (false); stopTimer(); }
+    }
+    void draw (visage::Canvas& c) override {
+        const float x = 20, y = 6, w = width() - 40, h = 34;
+        GlassPanel::drawShadow (c, x, y, w, h, h / 2);
+        c.setColor (vc (Theme::current().panel.mix (Colour::hex (0xffffff), 0.06)));
+        c.roundedRectangle (x, y, w, h, h / 2);
+        c.setColor (visage::Brush::vertical (white (0.22f), white (0.08f)));
+        c.roundedRectangleBorder (x, y, w, h, h / 2, 1);
+        drawText (c, text, 12.5f, true, error ? vc (Theme::danger()) : white (1), x, y, w, h, visage::Font::kCenter);
+    }
+    double shownAt = -10;
+
+private:
+    std::string text;
+    bool error = false;
+};
+
+// MARK: - Window
+
+MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme), Look::init (s), s)), browser (GlassPanel::Kind::panel),
+    timeline (GlassPanel::Kind::panel), side (GlassPanel::Kind::panel), picture (s), dock (s),
+    pictureHandle (std::make_unique<Handle> (true)), dockHandle (std::make_unique<Handle> (true)), browserHandle (std::make_unique<Handle> (false)),
+    toolbar (std::make_unique<Toolbar> (s)), toast (std::make_unique<Toast>()) {
+    theme = store.theme;
     setTitle ("momolay");
-    for (auto [slot, name] : std::initializer_list<std::pair<std::unique_ptr<visage::Frame>*, const char*>> {
-             { &browser, "Library" }, { &picture, "Picture" }, { &timeline, "Timeline" }, { &dock, "Mixer" }, { &side, "Inspector" } })
-        mount (*slot, std::make_unique<Placeholder> (name));
-    listenToken = store.listen ([this] { resized(); redraw(); });
+    setAcceptsKeystrokes (true);
+    browser.setEdges (false, false, true, false);
+    timeline.setEdges (false, true, false, false);
+    side.setEdges (true, false, false, false);
+    side.setInsetTop (toolbarHeight);
+
+    addChild (&flag);
+    for (visage::Frame* f : std::initializer_list<visage::Frame*> { &picture, &timeline, &dock, &browser, &side, pictureHandle.get(), dockHandle.get(),
+                                                                    browserHandle.get(), toolbar.get(), toast.get(), &hints, &bubble })
+        addChild (f);
+
+    browser.hold (std::make_unique<Placeholder> ("Library"));
+    timeline.hold (std::make_unique<Placeholder> ("Timeline"));
+    side.hold (std::make_unique<Placeholder> ("Inspector"));
+    // Until the Settings sheet exists: MOMOLAY_SHOW_THEMES=1 puts the theme picker in the side panel to try it.
+    if (getenv ("MOMOLAY_SHOW_THEMES")) {
+        auto holder = std::make_unique<visage::Frame>();
+        auto pick = std::make_unique<ThemePicker> (store);
+        auto* raw = pick.get();
+        holder->onResize() += [raw, h = holder.get()] { raw->setBounds (14, 14, h->width() - 28, h->height() - 28); };
+        holder->addChild (std::move (pick));
+        side.hold (std::move (holder));
+    }
+
+    picture.onPopOut = [this] (bool out) { popOutPicture (out); };
+    dock.onPopOut = [this] (const std::string& w) { popOutDock (w); };
+
+    // One handle resizes picture against timeline.
+    auto tlStart = std::make_shared<float> (0.0f);
+    pictureHandle->onStart = [this, tlStart] { *tlStart = timeline.height() - 1; };
+    pictureHandle->onDrag = [this, tlStart] (float d) { timelineHeight = std::max (180.0f, *tlStart - d); layout(); };
+    auto dockStart = std::make_shared<float> (0.0f);
+    dockHandle->onStart = [this, dockStart] { *dockStart = dock.height() - 1; };
+    dockHandle->onDrag = [this, dockStart] (float d) {
+        store.settings().set ("dockHeight", std::min (std::max (326.0f, height() - 380), std::max (326.0f, *dockStart - d)));
+        layout();
+    };
+    auto browserStart = std::make_shared<float> (0.0f);
+    browserHandle->onStart = [this, browserStart] { *browserStart = browser.width(); };
+    browserHandle->onDrag = [this, browserStart] (float d) { store.settings().set ("browserWidth", std::clamp (*browserStart + d, 300.0f, 520.0f)); layout(); };
+    browserHandle->onReset = [this] { store.settings().set ("browserWidth", 380); layout(); };
+
+    onCloseRequested().set ([this] {
+        // The windows of its own go with the main one.
+        if (dockWindow) dockWindow->close();
+        if (pictureWindow) pictureWindow->close();
+        return true;
+    });
+
+    listenToken = store.listen ([this] { storeChanged(); });
+    storeChanged();
 }
 
-MainWindow::~MainWindow() { store.unlisten (listenToken); }
-
-void MainWindow::mount (std::unique_ptr<visage::Frame>& slot, std::unique_ptr<visage::Frame> part) {
-    if (slot) removeChild (slot.get());
-    slot = std::move (part);
-    addChild (slot.get());
-    resized();
+MainWindow::~MainWindow() {
+    store.unlisten (listenToken);
+    if (dockWindow) { auto part = dockWindow->take(); dockWindow.reset(); }
+    pictureWindow.reset();
 }
 
-void MainWindow::setTimeline (std::unique_ptr<visage::Frame> f) { mount (timeline, std::move (f)); }
-void MainWindow::setDock (std::unique_ptr<visage::Frame> f) { mount (dock, std::move (f)); }
-void MainWindow::setBrowser (std::unique_ptr<visage::Frame> f) { mount (browser, std::move (f)); }
-void MainWindow::setSide (std::unique_ptr<visage::Frame> f) { mount (side, std::move (f)); }
-void MainWindow::setPicture (std::unique_ptr<visage::Frame> f) { mount (picture, std::move (f)); }
+void MainWindow::setTimeline (std::unique_ptr<visage::Frame> f) { timeline.hold (std::move (f)); }
+void MainWindow::setDock (std::unique_ptr<visage::Frame> f) { dock.setMixer (std::move (f)); }
+void MainWindow::setDockLibrary (std::unique_ptr<visage::Frame> f) { dock.setLibrary (std::move (f)); }
+void MainWindow::setBrowser (std::unique_ptr<visage::Frame> f) { browser.hold (std::move (f)); }
+void MainWindow::setSide (std::unique_ptr<visage::Frame> f) { side.hold (std::move (f)); }
+void MainWindow::setPicture (std::unique_ptr<visage::Frame> f) { picture.setPicture (std::move (f)); }
+
+void MainWindow::storeChanged() {
+    if (store.theme != theme) {
+        theme = store.theme;
+        Theme::setCurrent (theme);
+        store.say ("Backdrop \xc2\xb7 " + Theme::current().name);
+        titleStyled = false;
+    }
+    flag.refresh();
+    for (GlassPanel* g : std::initializer_list<GlassPanel*> { &browser, &timeline, &side, &dock, toolbar.get(), &picture.transport(), &picture.tools() })
+        g->refreshLook();
+    toolbar->refresh();
+    if (store.toast && store.toast->at != toast->shownAt) toast->show (*store.toast, width());
+    auto t = store.project.name.empty() || store.project.name == "Untitled" ? std::string ("momolay") : store.project.name + " \xc2\xb7 momolay";
+    if (t != title) { title = t; setTitle (t); }
+    layout();
+    redraw();
+}
+
+void MainWindow::resized() { layout(); }
+
+void MainWindow::layout() {
+    const float W = width(), H = height();
+    if (W < 1 || H < 1) return;
+    flag.setBounds (0, 0, W, H);
+    float x = 0, right = W;
+    if (store.browser) {
+        const float bw = std::clamp ((float) store.settings().number ("browserWidth", 380), 300.0f, 520.0f);
+        browser.setVisible (true);
+        browser.setBounds (0, 0, bw, H);
+        browserHandle->setVisible (true);
+        browserHandle->setBounds (bw - 5, 0, 9, H);
+        x = bw;
+    } else { browser.setVisible (false); browserHandle->setVisible (false); }
+    if (store.sideOpen()) {
+        side.setVisible (true);
+        side.setBounds (W - Metrics::inspector, 0, Metrics::inspector, H);
+        right = W - Metrics::inspector;
+    } else side.setVisible (false);
+    const float cw = std::max (0.0f, right - x);
+
+    // The dock under the timeline takes its height first; the picture always keeps at least 160. With the dock open
+    // the timeline may go down to 150, so the picture keeps 230.
+    const bool docked = ! store.dock.empty();
+    const float least = docked ? 150.0f : 180.0f;
+    const float dockH = docked ? std::min (std::max (326.0f, (float) store.settings().number ("dockHeight", 360)), std::max (326.0f, H - 230 - least)) : 0.0f;
+    const float maxTimeline = std::max (least, H - (docked ? 230.0f : 220.0f) - dockH);
+    const float tl = std::min (maxTimeline, std::max (least, timelineHeight));
+    const float pictureH = std::max (0.0f, H - tl - 1 - (docked ? dockH + 1 : 0.0f));
+
+    picture.setBounds (x, 0, cw, pictureH);
+    timeline.setBounds (x, pictureH, cw, tl + 1);
+    pictureHandle->setBounds (x, pictureH - 4, cw, 9);
+    if (docked) {
+        dock.setVisible (true);
+        dock.setBounds (x, pictureH + 1 + tl, cw, dockH + 1);
+        dockHandle->setVisible (true);
+        dockHandle->setBounds (x, pictureH + 1 + tl - 4, cw, 9);
+    } else { dock.setVisible (false); dockHandle->setVisible (false); }
+
+    // The flag draws itself out of focus behind the panels.
+    flag.setPanes (x, right, pictureH);
+    const float tw = toolbar->idealWidth();
+    toolbar->setBounds (std::round (W - 10 - tw), 6, tw, Toolbar::h);
+    hints.place (W, H);
+}
+
+void MainWindow::styleTitleBar() {
+#ifdef _WIN32
+    if (! window()) return;
+    Look::setNativeWindow (window()->nativeHandle());
+    if (titleStyled) return;
+    titleStyled = true;
+    Look::styleTitleBar (window()->nativeHandle());
+#endif
+}
 
 void MainWindow::draw (visage::Canvas& c) {
+    styleTitleBar();
     c.setColor (vc (Theme::bg()));
     c.fill (0, 0, width(), height());
 }
 
-void MainWindow::resized() {
-    if (! browser || ! picture || ! timeline || ! dock || ! side) return;   // still mounting
-    float x = 0, y = 0, w = width(), h = height();
-    auto hide = [] (visage::Frame& f) { f.setVisible (false); };
-    auto place = [] (visage::Frame& f, float x0, float y0, float w0, float h0) { f.setVisible (true); f.setBounds (x0, y0, w0, h0); };
-    if (store.browser) { place (*browser, x, y, 300, h); x += 300; w -= 300; } else hide (*browser);
-    if (store.sideOpen()) { place (*side, x + w - Metrics::inspector, y, Metrics::inspector, h); w -= Metrics::inspector; } else hide (*side);
-    float pictureH = std::round (h * 0.40f);
-    place (*picture, x, y, w, pictureH);
-    y += pictureH; h -= pictureH;
-    if (! store.dock.empty()) { float d = std::round (h * 0.45f); place (*dock, x, y + h - d, w, d); h -= d; } else hide (*dock);
-    place (*timeline, x, y, w, h);
+void MainWindow::popOutDock (const std::string&) {
+    if (dockWindow) return;
+    std::string which;
+    auto part = dock.takeContent (which);
+    store.dock.clear();
+    dockWindow = std::make_unique<PopOutWindow> (which == "library" ? "Library" : "Mixer", std::move (part), [this, which] {
+        if (! dockWindow) return;
+        dock.putBack (which, dockWindow->take());
+        dockWindow.reset();
+        store.changed();
+    });
+    dockWindow->show (visage::Dimension::logicalPixels (900), visage::Dimension::logicalPixels (420));
+    store.changed();
+}
+
+void MainWindow::popOutPicture (bool out) {
+    if (out && ! pictureWindow) {
+        auto view = std::make_unique<FilmView> (store);
+        view->setMatte (true);
+        store.pictureOut = true;
+        pictureWindow = std::make_unique<PopOutWindow> ("Picture", std::move (view), [this] {
+            pictureWindow.reset();
+            store.pictureOut = false;
+            store.changed();
+        });
+        pictureWindow->show (visage::Dimension::logicalPixels (960), visage::Dimension::logicalPixels (540));
+        store.changed();
+    } else if (! out && pictureWindow) {
+        pictureWindow->close();
+    }
 }
 
 bool MainWindow::keyPress (const visage::KeyEvent& k) {
-    if (k.keyCode() == visage::KeyCode::Space) { store.togglePlay(); return true; }
-    if (k.isMainModifier() && k.keyCode() == visage::KeyCode::Z) { if (k.isShiftDown()) store.redo(); else store.undo(); return true; }
+    using visage::KeyCode;
+    const auto key = k.keyCode();
+    if (key == KeyCode::Space) { store.togglePlay(); return true; }
+    if (key == KeyCode::Return) { store.seek (transport().looping() ? store.project.loopStart.value_or (0) : 0); return true; }
+    if (k.isMainModifier() && key == KeyCode::Z) { if (k.isShiftDown()) store.redo(); else store.undo(); return true; }
+    if (k.isMainModifier() && k.isAltDown()) {
+        if (key == KeyCode::M) { store.toggleDock ("mixer"); return true; }
+        if (key == KeyCode::L) { store.browser = ! store.browser; if (store.browser && store.dock == "library") store.dock.clear(); store.changed(); return true; }
+        if (key == KeyCode::I) { store.toggleSide(); return true; }
+    }
+    if (k.isMainModifier() && key == KeyCode::K) { store.showClaude = ! store.showClaude; store.changed(); return true; }
+    if (k.isMainModifier() && key == KeyCode::E) { store.showExport = true; store.changed(); return true; }
+    if (k.isMainModifier() && key == KeyCode::Comma) { store.showSettings = true; store.changed(); return true; }
+    if (key == KeyCode::Backslash && ! k.isMainModifier()) { transport().setFilmOnly (! transport().filmOnly()); return true; }
+    // The tools, one key each.
+    if (! k.isMainModifier() && ! k.isAltDown())
+        for (auto& item : ToolStrip::items())
+            if ((int) key == (int) item.key) { store.tool = item.tool; store.changed(); return true; }
     return false;
 }
 
