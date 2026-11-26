@@ -202,13 +202,18 @@ void Fader::mouseDown (const visage::MouseEvent& e) {
 void Fader::mouseDrag (const visage::MouseEvent& e) {
     if (! dragging) return;
     float cp = cap(), travel = std::max (1.0f, height() - cp);
-    double target = faderDb (1 - (double) ((e.position.y - grab - cp / 2) / travel));
+    float capTop = e.position.y - grab - cp / 2;
+    double target = faderDb (1 - (double) (capTop / travel));
     double value = g.value ? g.value() : 0;
     // Shift: a quarter of the movement, for fine trims (console only, as on the Mac).
-    double v = look == Look::console && e.isShiftDown() ? value + (target - value) * 0.25 : target;
+    bool fine = look == Look::console && e.isShiftDown();
+    double v = fine ? value + (target - value) * 0.25 : target;
     v = std::round (v * 10) / 10;
-    // The detent: it holds at 0 dB for a moment, and a short tick shows it caught.
-    if (std::abs (v) < detent) {
+    // The detent: the cap holds at 0 dB while the hand is within a few points of it, and a short tick shows it caught.
+    // Shift passes through it, for the small trims either side.
+    float zeroTop = (1 - (float) faderUnit (0)) * travel;
+    bool held = fine ? std::abs (v) < 0.05 : (std::abs (capTop - zeroTop) <= 3.0f || std::abs (v) < detent);
+    if (held) {
         v = 0;
         if (! inDetent) { inDetent = true; tickAt = nowSeconds(); }
     } else inDetent = false;
