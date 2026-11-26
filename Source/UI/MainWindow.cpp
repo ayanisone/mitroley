@@ -1,4 +1,7 @@
 #include "MainWindow.h"
+#ifdef MT_MIXER_PREVIEW
+#include "UI/Mixer/MixerView.h"
+#endif
 
 namespace mt {
 
@@ -35,6 +38,10 @@ MainWindow::MainWindow (Store& s) : store (s) {
     for (auto [slot, name] : std::initializer_list<std::pair<std::unique_ptr<visage::Frame>*, const char*>> {
              { &browser, "Library" }, { &picture, "Picture" }, { &timeline, "Timeline" }, { &dock, "Mixer" }, { &side, "Inspector" } })
         mount (*slot, std::make_unique<Placeholder> (name));
+#ifdef MT_MIXER_PREVIEW
+    store.dock = "mixer";
+    setDock (std::make_unique<MixerView> (store));
+#endif
     listenToken = store.listen ([this] { resized(); redraw(); });
 }
 
@@ -68,7 +75,12 @@ void MainWindow::resized() {
     float pictureH = std::round (h * 0.40f);
     place (*picture, x, y, w, pictureH);
     y += pictureH; h -= pictureH;
+#ifdef MT_MIXER_PREVIEW
+    // The Mac dock: 360 pt by default, never under 326.
+    if (! store.dock.empty()) { float d = std::max (326.0f, std::min (360.0f, h - 120)); place (*dock, x, y + h - d, w, d); h -= d; } else hide (*dock);
+#else
     if (! store.dock.empty()) { float d = std::round (h * 0.45f); place (*dock, x, y + h - d, w, d); h -= d; } else hide (*dock);
+#endif
     place (*timeline, x, y, w, h);
 }
 

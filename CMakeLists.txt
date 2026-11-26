@@ -62,6 +62,11 @@ file(GLOB_RECURSE MOMOLAY_UI CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Sourc
 list(REMOVE_ITEM MOMOLAY_UI ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
 add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI})
 target_link_libraries(momolay PRIVATE momolay_core visage)
+# Mounts the mixer in the window's dock, for trying it before the window is put together.
+option(MT_MIXER_PREVIEW "Show the mixer in the dock" OFF)
+if(MT_MIXER_PREVIEW)
+    target_compile_definitions(momolay PRIVATE MT_MIXER_PREVIEW)
+endif()
 # FFmpeg's DLLs and its licence go beside the executable.
 add_custom_command(TARGET momolay POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} $<TARGET_FILE_DIR:momolay>

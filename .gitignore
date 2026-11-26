@@ -7,3 +7,4 @@ testdata/
 shots/
 third_party/ffmpeg/
 *.log
+testsession/
