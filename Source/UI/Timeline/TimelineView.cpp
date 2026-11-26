@@ -1,4 +1,4 @@
-// The timeline as a whole: scale, scrolling, zoom, the playhead clock and the keyboard (TimelineView.swift,
+﻿// The timeline as a whole: scale, scrolling, zoom, the playhead clock and the keyboard (TimelineView.swift,
 // TimelineHost.swift, TimelineScroll.swift, and the timeline's commands from FoleyApp.swift).
 #include "TimelineView.h"
 #include "TimelinePrivate.h"

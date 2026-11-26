@@ -289,10 +289,11 @@ visage::Palette& timelinePalette() {
 
 Menu::Menu() : actions (std::make_shared<std::vector<std::function<void()>>>()) {}
 
-Menu& Menu::item (const std::string& name, std::function<void()> action, bool enabled, bool checked) {
+Menu& Menu::item (const std::string& name, std::function<void()> action, bool enabled, std::optional<bool> checked) {
     int id = (int) actions->size();
     actions->push_back (std::move (action));
-    menu.addOption (id, visage::String (name)).enable (enabled).select (checked);
+    std::string text = ! checked ? name : (*checked ? std::string ("\xe2\x9c\x93 ") : std::string ("\xe2\x80\x82\xe2\x80\x82")) + name;
+    menu.addOption (id, visage::String (text)).enable (enabled).select (checked.value_or (false));
     return *this;
 }
 

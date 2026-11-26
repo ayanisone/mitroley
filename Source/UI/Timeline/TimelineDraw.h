@@ -66,7 +66,8 @@ struct Slide {
 class Menu {
 public:
     Menu();
-    Menu& item (const std::string& name, std::function<void()> action, bool enabled = true, bool checked = false);
+    /// Items given a checked state get a tick column (Visage menus draw none of their own).
+    Menu& item (const std::string& name, std::function<void()> action, bool enabled = true, std::optional<bool> checked = {});
     Menu& sub (const std::string& name, Menu sub, bool enabled = true);
     Menu& separator();
     bool empty() const { return menu.size() == 0; }
