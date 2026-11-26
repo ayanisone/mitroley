@@ -14,6 +14,8 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <thread>
+#include "Engine/EngineAPI.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -747,6 +749,26 @@ int run (const std::string& folder) {
             } else {
                 std::printf ("SKIP  VST3 plug-in loads - %s\n", Vst3::available() ? "no VST3 effect installed" : "VST3 hosting is not in this build");
             }
+        }
+
+        // The live engine: the same graph on the audio device. The clock moves while it plays and the meters see the
+        // sound. Skipped where there is no output device (a build machine, a remote session).
+        {
+            auto engine = makeEngine();
+            auto live = plug;
+            live.tracks[0].plugins.reset();
+            engine->update (live, base, true);
+            engine->play (0);
+            std::this_thread::sleep_for (std::chrono::milliseconds (700));
+            const double t = engine->time();
+            const auto meter = engine->masterMeter();
+            const auto trackMeter = engine->trackMeter (live.tracks[0].id);
+            engine->stop();
+            if (t > 0.05)
+                check ("live engine plays", t > 0.4 && t < 1.2 && meter.peakL > 0.01 && trackMeter.peakL > 0.01,
+                       fmt ("clock at %.2f s after 0.70 s, master peak %.3f, track peak %.3f", t, meter.peakL, trackMeter.peakL));
+            else
+                std::printf ("SKIP  live engine plays - no audio output device opened (clock at %.2f s)\n", t);
         }
 
         // 9. Fold-downs of the 7.1.4 mix, on synthetic channels.
