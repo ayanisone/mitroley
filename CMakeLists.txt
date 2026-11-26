@@ -61,7 +61,14 @@ target_compile_definitions(momolay_core PUBLIC _USE_MATH_DEFINES NOMINMAX WIN32_
 file(GLOB_RECURSE MOMOLAY_UI CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/*.cpp)
 list(REMOVE_ITEM MOMOLAY_UI ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
 add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI})
-target_link_libraries(momolay PRIVATE momolay_core visage)
+
+# The interface's own shaders (the backdrop flag) and the theme pictures, built into the exe.
+file(GLOB MOMOLAY_SHADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Look/shaders/[vf]s_*.sc)
+visage_embed_shaders(MomolayShaders "momolay_shaders.h" "mt::shaders" "${MOMOLAY_SHADERS}")
+file(GLOB MOMOLAY_BACKDROPS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/Backdrops/*.jpg)
+add_embedded_resources(MomolayBackdrops "momolay_backdrops.h" "mt::backdrops" "${MOMOLAY_BACKDROPS}")
+
+target_link_libraries(momolay PRIVATE momolay_core visage MomolayShaders MomolayBackdrops)
 # FFmpeg's DLLs and its licence go beside the executable.
 add_custom_command(TARGET momolay POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} $<TARGET_FILE_DIR:momolay>
