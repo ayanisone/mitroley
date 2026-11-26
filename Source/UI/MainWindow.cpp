@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "UI/Look/ThemePicker.h"
+#include "UI/Timeline/TimelineView.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -193,6 +194,8 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
         holder->addChild (std::move (pick));
         side.hold (std::move (holder));
     }
+
+    setTimeline (std::make_unique<TimelineView> (store));
 
     picture.onPopOut = [this] (bool out) { popOutPicture (out); };
     dock.onPopOut = [this] (const std::string& w) { popOutDock (w); };
