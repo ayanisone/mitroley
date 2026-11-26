@@ -42,6 +42,52 @@ foreach(lib avformat avcodec avutil swresample swscale)
 endforeach()
 file(GLOB FFMPEG_DLLS ${FFMPEG_DIR}/bin/*.dll)
 
+# VST3 hosting: the Steinberg VST3 SDK (MIT). Only its interfaces and the host helpers are built (no VSTGUI, no
+# samples), as one small library of our own.
+option(MOMOLAY_VST3 "Host VST3 plug-ins with the Steinberg VST3 SDK (MIT)" ON)
+if(MOMOLAY_VST3)
+    FetchContent_Declare(vst3sdk                                # MIT
+        GIT_REPOSITORY https://github.com/steinbergmedia/vst3sdk.git
+        GIT_TAG v3.8.1_build_84
+        GIT_SHALLOW TRUE
+        GIT_SUBMODULES "pluginterfaces;public.sdk;base"
+        SOURCE_SUBDIR host-only-no-build)                   # fetch without building the SDK's own targets
+    FetchContent_MakeAvailable(vst3sdk)
+    set(VST3 ${vst3sdk_SOURCE_DIR})
+    set(VST3_HOST_SOURCES
+        ${VST3}/pluginterfaces/base/coreiids.cpp
+        ${VST3}/pluginterfaces/base/funknown.cpp
+        ${VST3}/pluginterfaces/base/ustring.cpp
+        ${VST3}/public.sdk/source/common/commonstringconvert.cpp
+        ${VST3}/public.sdk/source/common/memorystream.cpp
+        ${VST3}/public.sdk/source/vst/vstinitiids.cpp
+        ${VST3}/public.sdk/source/vst/utility/stringconvert.cpp
+        ${VST3}/public.sdk/source/vst/hosting/connectionproxy.cpp
+        ${VST3}/public.sdk/source/vst/hosting/eventlist.cpp
+        ${VST3}/public.sdk/source/vst/hosting/hostclasses.cpp
+        ${VST3}/public.sdk/source/vst/hosting/module.cpp
+        ${VST3}/public.sdk/source/vst/hosting/parameterchanges.cpp
+        ${VST3}/public.sdk/source/vst/hosting/pluginterfacesupport.cpp
+        ${VST3}/public.sdk/source/vst/hosting/plugprovider.cpp
+        ${VST3}/public.sdk/source/vst/hosting/processdata.cpp)
+    if(WIN32)
+        list(APPEND VST3_HOST_SOURCES ${VST3}/public.sdk/source/vst/hosting/module_win32.cpp ${VST3}/public.sdk/source/common/threadchecker_win32.cpp)
+    elseif(APPLE)
+        list(APPEND VST3_HOST_SOURCES ${VST3}/public.sdk/source/vst/hosting/module_mac.mm ${VST3}/public.sdk/source/common/threadchecker_mac.mm)
+    else()
+        list(APPEND VST3_HOST_SOURCES ${VST3}/public.sdk/source/vst/hosting/module_linux.cpp ${VST3}/public.sdk/source/common/threadchecker_linux.cpp)
+    endif()
+    add_library(vst3host STATIC ${VST3_HOST_SOURCES})
+    # The SDK's Windows module code is written for C++17 (u8string turned into char8_t in C++20).
+    set_target_properties(vst3host PROPERTIES CXX_STANDARD 17)
+    target_include_directories(vst3host PUBLIC ${VST3})
+    target_compile_definitions(vst3host PUBLIC RELEASE=1 PRIVATE _CRT_SECURE_NO_WARNINGS)
+    if(MSVC)
+        target_compile_options(vst3host PRIVATE /utf-8 /W0)
+        target_link_libraries(vst3host PUBLIC ole32 shell32)
+    endif()
+endif()
+
 # The core: model, store, DSP and engine. No interface code, so the self-test and tools can link it alone.
 file(GLOB_RECURSE MOMOLAY_CORE CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Base/*.cpp
@@ -56,6 +102,10 @@ add_library(momolay_core STATIC ${MOMOLAY_CORE})
 target_include_directories(momolay_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source ${miniaudio_SOURCE_DIR})
 target_link_libraries(momolay_core PUBLIC nlohmann_json::nlohmann_json ffmpeg)
 target_compile_definitions(momolay_core PUBLIC _USE_MATH_DEFINES NOMINMAX WIN32_LEAN_AND_MEAN)
+if(MOMOLAY_VST3)
+    target_link_libraries(momolay_core PUBLIC vst3host)
+    target_compile_definitions(momolay_core PRIVATE MOMOLAY_VST3)
+endif()
 
 # The app.
 file(GLOB_RECURSE MOMOLAY_UI CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/*.cpp)

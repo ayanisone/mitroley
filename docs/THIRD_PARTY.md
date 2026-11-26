@@ -11,7 +11,7 @@ names) with the app, for example in an About box and a `licenses` folder beside 
 | [nlohmann/json](https://github.com/nlohmann/json) 3.12.0 | project.json, settings | MIT | Keep the notice |
 | [miniaudio](https://github.com/mackron/miniaudio) 0.11.26 | Audio output (WASAPI on Windows, Core Audio on the Mac) | Public domain or MIT-0 | Nothing |
 | [FFmpeg](https://ffmpeg.org) 8.1, LGPL build | Reading video frames and every audio file format, writing video with the mix | LGPL v3 (built without GPL or non-free parts) | Link it as separate DLLs the user can replace, ship the LGPL text, say where its source is, do not forbid reverse engineering for debugging those changes |
-| [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) 3.8 (planned) | Hosting VST3 plug-ins | MIT | Keep the notice; the VST name and logo have their own trademark rules |
+| [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) 3.8.1 (build 84; pluginterfaces, public.sdk hosting helpers only) | Hosting VST3 plug-ins | MIT | Keep the notice; the VST name and logo have their own trademark rules |
 
 Not used: JUCE (AGPLv3, or a paid licence above $20,000 a year in revenue).
 
