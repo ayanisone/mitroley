@@ -38,12 +38,12 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Store.swift | 948 | Source/Store.* | partial: state, undo, open/save; editing commands follow each view |
 | Themes.swift (palettes) | 221 | Source/UI/Theme.* | partial: palettes, tokens; backdrops with the look |
 | DesignSystem.swift | 473 | Source/UI/Theme.*, UI/Look | partial |
-| MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine | in progress |
-| Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | in progress |
-| Exporter.swift | 563 | Source/Engine | in progress |
-| Plugins.swift, SoundPresets.swift | 428 | Source/Engine (built-in units + VST3) | in progress |
-| SelfTest.swift | 568 | Source/SelfTest.cpp | in progress |
-| Library.swift | 847 | measuring in Source/DSP; browser UI not started | partial |
+| MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine (MixGraph, LiveEngine on miniaudio), Source/DSP/AudioCache | done (no node rebind on cut switch: the graph is rebuilt) |
+| Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | done (the Store glue around ducking, carving and the cut check is not) |
+| Exporter.swift | 563 | Source/Engine/Exporter, Mux (FFmpeg) | done |
+| Plugins.swift, SoundPresets.swift | 428 | Source/Engine/Plugins, Vst3Host | done (no plug-in windows yet) |
+| SelfTest.swift | 568 | Source/SelfTest.cpp | done: every check, plus movie export and the live device |
+| Library.swift | 847 | measuring, search and index in Source/DSP/Library; browser UI not started | partial |
 | Flag.swift, GlassScroller.swift, MainView.swift | 1053 | Source/UI/Look, MainWindow | in progress |
 | TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline | in progress |
 | Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | in progress |
@@ -55,5 +55,5 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Conform.swift (revised cut), VideoAnalysis.swift | 467 | | not started |
 | Sessions.swift, Store+More.swift | 745 | | partial (open/save) |
 | FoleyApp.swift (menus, commands, launch) | 415 | Source/Main.cpp | partial |
-| License.swift | 40 | | checker kept, no gate (per handover) |
+| License.swift | 40 | Source/Engine/License (Ed25519 check, no secret key) | checker kept, no gate (per handover) |
 | ZoomPreview.swift | 275 | | not started |
