@@ -7,6 +7,9 @@
 #include "UI/FileMenu.h"
 #include "UI/Library/LibraryView.h"
 #include "UI/Inspector/Inspector.h"
+#include "UI/Sheets/Sheet.h"
+#include "UI/Sheets/RoomWindow.h"
+#include "UI/Sheets/Versions.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -105,6 +108,7 @@ public:
             store.changed();
         });
         add (Icon::sparkle, "Let Claude fit the sound to the picture (Ctrl+K)", [this] { store.showClaude = ! store.showClaude; store.changed(); });
+        add (Icon::cube, "Room: see where every spatial object is and how it moves (Ctrl+R)", [this] { if (onRoom) onRoom(); });
         add (Icon::share, "Export the mix (Ctrl+E)", [this] { store.showExport = true; store.changed(); });
         add (Icon::gear, "Settings (Ctrl+,)", [this] { store.showSettings = true; store.changed(); });
         add (Icon::sidebarRight, "", [this] { store.toggleSide(); });
@@ -112,6 +116,7 @@ public:
             return std::string (store.sideOpen() ? "Put the panel on the right away, for more room (Ctrl+Alt+I)" : "Bring back the panel on the right (Ctrl+Alt+I)");
         });
     }
+    std::function<void()> onRoom;
     static constexpr float cell = 34, h = 34;
     float idealWidth() const { return cell * (float) buttons.size() + 8; }
     void resized() override {
@@ -200,15 +205,6 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
         inspector->chooseVideo = [this] { picture.chooseVideo(); };
         setSide (std::move (inspector));
     }
-    // Until the Settings sheet exists: MOMOLAY_SHOW_THEMES=1 puts the theme picker in the side panel to try it.
-    if (getenv ("MOMOLAY_SHOW_THEMES")) {
-        auto holder = std::make_unique<visage::Frame>();
-        auto pick = std::make_unique<ThemePicker> (store);
-        auto* raw = pick.get();
-        holder->onResize() += [raw, h = holder.get()] { raw->setBounds (14, 14, h->width() - 28, h->height() - 28); };
-        holder->addChild (std::move (pick));
-        side.hold (std::move (holder));
-    }
 
     // The timeline and the mixer. The dock draws the mixer's header (its Console / Cards switch), so the mixer has none.
     wireParts (store);
@@ -249,17 +245,39 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
         // The windows of its own go with the main one.
         if (dockWindow) dockWindow->close();
         if (pictureWindow) pictureWindow->close();
+        if (room) room->close();
         return true;
     });
 
+    // The sheets (Settings, Export, Check the Mix) over everything, the A/B/C switch beside the transport, and the Room.
+    versions = std::make_unique<VersionSwitch> (store);
+    versions->onChange = [this] { layout(); };
+    addChild (versions.get());
+    sheets = std::make_unique<SheetLayer> (store);
+    addChild (sheets.get());
+    toolbar->onRoom = [this] { openRoom(); };
+
     listenToken = store.listen ([this] { storeChanged(); });
     storeChanged();
+}
+
+void MainWindow::openRoom() {
+    if (! room) {
+        room = std::make_unique<RoomWindow> (store);
+        room->onClosed = [this] { room.reset(); };
+        room->open();
+    } else if (room->window()) {
+#ifdef _WIN32
+        SetForegroundWindow ((HWND) room->window()->nativeHandle());
+#endif
+    }
 }
 
 MainWindow::~MainWindow() {
     store.unlisten (listenToken);
     if (dockWindow) { auto part = dockWindow->take(); dockWindow.reset(); }
     pictureWindow.reset();
+    room.reset();
 }
 
 void MainWindow::setTimeline (std::unique_ptr<visage::Frame> f) { timeline.hold (std::move (f)); }
@@ -336,6 +354,15 @@ void MainWindow::layout() {
     const float tw = toolbar->idealWidth();
     toolbar->setBounds (std::round (W - 10 - tw), 6, tw, Toolbar::h);
     hints.place (W, H);
+    if (versions) {
+        versions->setVisible (versions->wanted() && ! store.pictureOut);
+        if (versions->wanted()) {
+            auto tb = picture.transport().bounds();
+            const float vw = versions->idealWidth();
+            versions->setBounds (std::round (x + tb.x() - vw - 8), std::round (tb.y() + (tb.height() - VersionSwitch::h) / 2), vw, VersionSwitch::h);
+        }
+    }
+    if (sheets) sheets->setBounds (0, 0, W, H);
 }
 
 void MainWindow::styleTitleBar() {
@@ -391,6 +418,8 @@ void MainWindow::popOutPicture (bool out) {
 bool MainWindow::keyPress (const visage::KeyEvent& k) {
     using visage::KeyCode;
     const auto key = k.keyCode();
+    // A sheet takes every key while it is up.
+    if (sheets && sheets->isOpen()) return sheets->keyPress (k);
     // The one place Space, Ctrl+Z and Ctrl+Shift+Z are handled, whichever part has the keyboard.
     if (key == KeyCode::Space && ! k.isShiftDown() && ! k.isMainModifier() && ! k.isAltDown()) { store.togglePlay(); return true; }
     if (k.isMainModifier() && ! k.isAltDown() && key == KeyCode::Z) { if (k.isShiftDown()) store.redo(); else store.undo(); return true; }
@@ -399,6 +428,9 @@ bool MainWindow::keyPress (const visage::KeyEvent& k) {
         if (key == KeyCode::L) { store.browser = ! store.browser; if (store.browser && store.dock == "library") store.dock.clear(); store.changed(); return true; }
         if (key == KeyCode::I) { store.toggleSide(); return true; }
     }
+    if (k.isMainModifier() && k.isAltDown() && key == KeyCode::K) { sheets->open ("cutcheck"); return true; }
+    if (k.isMainModifier() && k.isShiftDown() && key == KeyCode::I) { Versions::chooseRevision (store); return true; }
+    if (k.isMainModifier() && ! k.isAltDown() && key == KeyCode::R) { openRoom(); return true; }
     if (FileMenu::key (store, k)) return true;
     if (k.isMainModifier() && key == KeyCode::K) { store.showClaude = ! store.showClaude; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::E) { store.showExport = true; store.changed(); return true; }

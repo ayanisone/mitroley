@@ -13,4 +13,11 @@ Make @("-f", "lavfi", "-i", "anoisesrc=d=0.05:c=white:a=0.9:r=48000:s=1,afade=t=
 Make @("-f", "lavfi", "-i", "anoisesrc=d=1.5:c=white:a=0.25:r=48000:s=2", "-ac", "2", "-c:a", "pcm_s16le", "$out\noise.wav")
 Make @("-f", "lavfi", "-i", "aevalsrc=0.2511886432*sin(2*PI*1000*t):s=44100:d=2", "-ac", "1", "-c:a", "pcm_f32le", "$out\tone44k.wav")
 Make @("-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=3", "-f", "lavfi", "-i", "sine=f=440:d=3:r=48000", "-c:v", "mpeg4", "-q:v", "3", "-g", "25", "-c:a", "aac", "-shortest", "$out\film.mp4")
+# Two cuts of one film for cut detection and the conform, four shots of 2 s at 25 fps (A testsrc2, B mandelbrot,
+# C smptehdbars, D testsrc). cuts_a.mp4 is A B C D, cuts at 2, 4, 6. cuts_b.mp4 is the revised cut B A C D with A
+# running 3 s: B moved to the front, A moved and lengthened, C and D moved 1 s later.
+$src = @("-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4", "-f", "lavfi", "-i", "mandelbrot=s=320x180:r=25", "-f", "lavfi", "-i", "smptehdbars=s=320x180:r=25:d=4", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=4")
+$graph = "[0]trim=start_frame=0:end_frame={0},setpts=PTS-STARTPTS[a];[1]trim=start_frame=0:end_frame=50,setpts=PTS-STARTPTS[b];[2]trim=start_frame=0:end_frame=50,setpts=PTS-STARTPTS[c];[3]trim=start_frame=0:end_frame=50,setpts=PTS-STARTPTS[d];{1}concat=n=4:v=1:a=0,format=yuv420p[v]"
+Make ($src + @("-filter_complex", ($graph -f 50, "[a][b][c][d]"), "-map", "[v]", "-c:v", "mpeg4", "-q:v", "3", "-g", "25", "$out\cuts_a.mp4"))
+Make ($src + @("-filter_complex", ($graph -f 75, "[b][a][c][d]"), "-map", "[v]", "-c:v", "mpeg4", "-q:v", "3", "-g", "25", "$out\cuts_b.mp4"))
 "Test files are in $out"
