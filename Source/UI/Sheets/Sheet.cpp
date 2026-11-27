@@ -2,6 +2,7 @@
 #include "SettingsSheet.h"
 #include "ExportSheet.h"
 #include "CutCheckSheet.h"
+#include "DubSheet.h"
 #include "UI/Look/Glass.h"
 
 #ifdef _WIN32
@@ -101,9 +102,11 @@ SheetLayer::SheetLayer (Store& s) : store (s) {
     setAcceptsKeystrokes (true);
     addChild (&scroller);
     token = store.listen ([this] { storeChanged(); });
+    shown = this;
 }
 
 SheetLayer::~SheetLayer() {
+    if (shown == this) shown = nullptr;
     store.unlisten (token);
     scroller.setContent (nullptr);
 }
@@ -123,6 +126,7 @@ void SheetLayer::open (const std::string& w) {
     if (w == "settings") sheet = std::make_unique<SettingsSheet> (store);
     else if (w == "export") sheet = std::make_unique<ExportSheet> (store);
     else if (w == "cutcheck") sheet = std::make_unique<CutCheckSheet> (store);
+    else if (w == "dub") sheet = std::make_unique<DubSheet> (store);
     if (! sheet) { which.clear(); return; }
     store.showExport = w == "export";
     store.showSettings = w == "settings";
