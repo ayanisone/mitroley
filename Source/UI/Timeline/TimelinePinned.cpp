@@ -33,7 +33,7 @@ void Pinned::drawRuler (visage::Canvas& c) {
     for (double s : steps) if (s * pps >= 64) { step = s; break; }
     if (auto r = p.loopRange()) {
         // The loop region: bright while looping is on, faint while it is off.
-        bool on = looping();
+        bool on = sh.store.loop;
         float x = xOf (r->lo), w = (float) (r->length() * pps);
         c.setColor (vc (Theme::accent().opacity (on ? 0.28 : 0.1)));
         c.fill (x, 0, w, rulerH);
@@ -76,7 +76,7 @@ void Pinned::setLoopBetween (double lo0, double hi0) {
     double lo = std::min (lo0, std::max (0.0, reach - 0.05));
     setLoop (sh.store, lo, std::max (hi0, lo + 0.05));
     sh.store.commit();
-    looping() = true;
+    sh.store.setLoop (true);
 }
 
 /// First Ctrl-click marks a loop start; the second sets the loop. A second click on the mark cancels it.

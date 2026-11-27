@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Model/Model.h"
+#include <map>
+#include <optional>
 
 namespace mt {
 
@@ -26,6 +28,18 @@ public:
     virtual Meter masterMeter() = 0;
     /// Plays one file on its own (library preview, take audition). An empty path stops it.
     virtual void audition (const Path& file, double from = 0) = 0;
+
+    /// What the master bus measures while playing (Player.swift's LoudnessMeter): LUFS and dBTP since the last reset,
+    /// and the gain the compressor and limiter take off now, in dB (0 or less).
+    struct Loudness { std::optional<double> momentary, shortTerm, integrated, truePeak; double compressor = 0, limiter = 0; };
+    virtual Loudness loudness() = 0;
+    virtual void resetLoudness() = 0;
+    /// Player.loop: playback wraps at the project's loop range (Project::loopRange), or at the end when there is none.
+    virtual void setLoop (bool) = 0;
+    /// Player.filmOnly: only the film's own sound is heard, at full level; the mix made here is silent.
+    virtual void setFilmOnly (bool) = 0;
+    /// The current settings of every loaded plug-in, base64, by slot id (Plugins::state), for saving in the project.
+    virtual std::map<Uuid, std::string> pluginStates() = 0;
 };
 
 /// The real engine, or a silent one until it exists.

@@ -54,10 +54,7 @@ void withEffect (Project&, EffectKind, const std::function<void (Effect&)>& chan
 void removeEffect (Project&, EffectKind);
 
 /// What the master bus measures while playing (Player.swift's LoudnessMeter), for the master panel.
-struct Loudness {
-    std::optional<double> integrated, momentary, shortTerm, truePeak;
-    double compressor = 0, limiter = 0;   // gain reduction now, dB (0 or less)
-};
+using Loudness = Engine::Loudness;
 
 /// Things the mixer calls that live in other parts of the port. Set them where those parts are wired up.
 struct Hooks {

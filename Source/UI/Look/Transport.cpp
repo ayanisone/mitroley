@@ -112,7 +112,7 @@ TransportBar::TransportBar (Store& s) : GlassPanel (Kind::floating, Shape::capsu
 
     back.setPressScale (0.88f);
     back.setColour (white (1));
-    back.onClick = [this] { store.seek (loop ? store.project.loopStart.value_or (0) : 0); };
+    back.onClick = [this] { store.seek (store.loop ? store.project.loopStart.value_or (0) : 0); };
     Hints::attach (back, "Back to start (Return)");
 
     play.setDisc (white (0.14f));
@@ -122,7 +122,7 @@ TransportBar::TransportBar (Store& s) : GlassPanel (Kind::floating, Shape::capsu
 
     loopButton.setPressScale (0.88f);
     loopButton.setWeight (1.4f);
-    loopButton.onClick = [this] { loop = ! loop; if (onLoop) onLoop (loop); refresh(); };
+    loopButton.onClick = [this] { store.setLoop (! store.loop); };
     loopButton.onMenu = [this] (const visage::MouseEvent&) {
         visage::PopupMenu m;
         m.addOption (1, "Loop Selection").enable (onLoopSelection != nullptr);
@@ -149,7 +149,7 @@ TransportBar::TransportBar (Store& s) : GlassPanel (Kind::floating, Shape::capsu
     filmVolume.label = [] (double v) { return std::to_string ((int) std::lround (v * 100)) + "%"; };
     Hints::attach (filmVolume, "How loud the film's own sound plays under yours");
 
-    mineFilm.onSelect = [this] (int i) { film = i == 1; if (onFilmOnly) onFilmOnly (film); refresh(); };
+    mineFilm.onSelect = [this] (int i) { store.setFilmOnly (i == 1); };
     Hints::attach (mineFilm, "Compare: Mine plays the sound made here. Film plays only the video's own sound. Press \\ to flip.");
 
     meter->onClick = [this] { if (onShowMaster) onShowMaster(); };
@@ -175,13 +175,7 @@ TransportBar::TransportBar (Store& s) : GlassPanel (Kind::floating, Shape::capsu
 
 TransportBar::~TransportBar() { store.unlisten (token); }
 
-void TransportBar::setFilmOnly (bool f) {
-    if (f == film) return;
-    film = f;
-    mineFilm.setSelected (f ? 1 : 0);
-    if (onFilmOnly) onFilmOnly (film);
-    refresh();
-}
+visage::Frame* TransportBar::meterFrame() const { return meter.get(); }
 
 bool TransportBar::step (double) {
     const bool p = store.engine().isPlaying();
@@ -194,11 +188,12 @@ bool TransportBar::step (double) {
 void TransportBar::refresh() {
     playing = store.engine().isPlaying();
     play.setIcon (playing ? Icon::pause : Icon::play);
-    loopButton.setColour (loop ? vc (Theme::accent()) : vc (Theme::secondary()));
+    loopButton.setColour (store.loop ? vc (Theme::accent()) : vc (Theme::secondary()));
     const bool hasVideo = store.project.video.has_value();
     filmButton->on = store.project.videoVolume > 0.001;
-    filmButton->setEnabled (hasVideo && ! film);
-    filmVolume.setEnabled (hasVideo && ! film);
+    filmButton->setEnabled (hasVideo && ! store.filmOnly);
+    filmVolume.setEnabled (hasVideo && ! store.filmOnly);
+    mineFilm.setSelected (store.filmOnly ? 1 : 0);
     filmVolume.setValue (store.project.videoVolume);
     filmButton->redraw();
     mineFilm.setEnabled (hasVideo);

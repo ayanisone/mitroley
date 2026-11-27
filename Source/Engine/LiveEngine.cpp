@@ -2,6 +2,10 @@
 // 48 kHz stereo float), the graph, the master bus and the 60 Hz tick that pushes automation into the graph.
 // The graph is the same one the exports render with (MixGraph).
 //
+// Loop and film-only work as Player.swift does them: the tick wraps playback at the loop range, and film-only keeps
+// the mix running (meters and loudness still read it) but silent, with the film's own sound at full level.
+// The loudness meter is fed off the audio thread: the audio thread copies the output into a ring the tick drains.
+//
 // Heat: after twenty idle seconds the device is stopped and the tick thread goes to sleep until something plays,
 // seeks, changes or auditions, so an open but idle app costs next to nothing.
 #include "EngineAPI.h"
@@ -30,6 +34,16 @@ public:
         graph->build (project);
         renderL.assign ((size_t) MixGraph::block, 0.0f);
         renderR.assign ((size_t) MixGraph::block, 0.0f);
+        fifoL.assign ((size_t) fifoSize, 0.0f);
+        fifoR.assign ((size_t) fifoSize, 0.0f);
+        drainL.assign ((size_t) fifoSize, 0.0f);
+        drainR.assign ((size_t) fifoSize, 0.0f);
+        analyzer.publish = [this] (const LoudnessAnalyzer::Reading& r) {
+            reading.momentary = r.momentary;
+            reading.shortTerm = r.shortTerm;
+            reading.integrated = r.integrated;
+            reading.truePeak = r.truePeak;
+        };
         ticker = std::thread ([this] { tickLoop(); });
     }
 
@@ -84,7 +98,9 @@ public:
     void play (double from) override {
         {
             std::lock_guard<std::mutex> g (mutex);
+            clearLoudness();
             double t = std::max (0.0, from);
+            if (auto r = loopRange(); r && (t < r->lo || t >= r->hi - 0.02)) t = r->lo;
             if (t >= project.extent() - 0.02) t = 0;
             startDevice();
             graph->apply (project, t, monitor, Stem::full(), true);
@@ -155,7 +171,43 @@ public:
         wake.notify_all();
     }
 
+    Loudness loudness() override {
+        std::lock_guard<std::mutex> g (mutex);
+        return reading;
+    }
+
+    void resetLoudness() override {
+        std::lock_guard<std::mutex> g (mutex);
+        clearLoudness();
+    }
+
+    void setLoop (bool on) override {
+        std::lock_guard<std::mutex> g (mutex);
+        loop = on;
+    }
+
+    void setFilmOnly (bool on) override { filmOnly = on; }
+
+    std::map<Uuid, std::string> pluginStates() override {
+        std::lock_guard<std::mutex> g (mutex);
+        std::map<Uuid, std::string> out;
+        for (auto& [owner, units] : graph->allUnits())
+            for (auto* u : units)
+                if (u) if (auto st = Plugins::state (*u); ! st.empty()) out[u->slot] = st;
+        return out;
+    }
+
 private:
+    /// Holds `mutex`. The loop range while looping is on (Player.loopRange).
+    std::optional<Range> loopRange() const { return loop ? project.loopRange() : std::nullopt; }
+
+    /// Holds `mutex`. Starts the integrated loudness and true peak again (LoudnessMeter.reset).
+    void clearLoudness() {
+        analyzer.resetRequested = true;
+        reading.integrated.reset();
+        reading.truePeak.reset();
+    }
+
     // MARK: Device
 
     /// Opens the device if needed and starts it. Holds `mutex`.
@@ -233,10 +285,26 @@ private:
         if (pl > masterL.load (std::memory_order_relaxed)) masterL.store (pl, std::memory_order_relaxed);
         if (pr > masterR.load (std::memory_order_relaxed)) masterR.store (pr, std::memory_order_relaxed);
 
+        // A copy for the loudness meter, read on the tick's thread. Dropped if the tick has fallen behind.
+        {
+            const int64_t w = fifoWrite.load (std::memory_order_relaxed), rd = fifoRead.load (std::memory_order_acquire);
+            if (w - rd + n <= fifoSize) {
+                for (int i = 0; i < n; ++i) {
+                    const size_t at = (size_t) ((w + i) & (fifoSize - 1));
+                    fifoL[at] = l[i]; fifoR[at] = r[i];
+                }
+                fifoWrite.store (w + n, std::memory_order_release);
+            }
+        }
+
+        // Film only: the mix keeps running, unheard.
+        const bool filmAlone = filmOnly.load (std::memory_order_relaxed);
+        if (filmAlone) { std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); }
+
         // The film's own sound, as the Mac's video player plays it: beside the mix, not through the master bus.
         {
             std::unique_lock<SpinLock> g (filmLock, std::try_to_lock);
-            const float gain = filmGain.load (std::memory_order_relaxed);
+            const float gain = filmAlone ? 1.0f : filmGain.load (std::memory_order_relaxed);
             if (g.owns_lock() && film && gain > 0.001f && playingNow) {
                 // The graph has already moved on by this block. The master bus delays the mix by its look-ahead.
                 const int64_t start = end - n - BusProcessor::latency;
@@ -290,9 +358,14 @@ private:
             idle = 0;
             return;
         }
-        if (graph->isPlaying() && graph->time() >= project.extent()) {
-            graph->seek (project.extent(), false);
+        if (graph->isPlaying()) {
+            const double t = graph->time();
+            if (auto r = loopRange(); r && t >= r->hi) graph->seek (r->lo, true);
+            else if (t >= project.extent()) {
+                if (loop) graph->seek (0, true); else graph->seek (project.extent(), false);
+            }
         }
+        measure();
         if (auditionPos.load() < 0 && auditionBuf) {
             StereoPtr old;
             { std::lock_guard<SpinLock> s (auditionLock); std::swap (old, auditionBuf); }
@@ -301,6 +374,25 @@ private:
     }
 
     void applyNow() { graph->apply (project, graph->time(), monitor); }
+
+    /// Holds `mutex`. Feeds the loudness meter what the audio thread has played, and eases the gain reduction back
+    /// as Player.step does: the deepest since the last tick, or 85% of the last reading, whichever is deeper.
+    void measure() {
+        const int64_t w = fifoWrite.load (std::memory_order_acquire), rd = fifoRead.load (std::memory_order_relaxed);
+        const int n = (int) (w - rd);
+        if (n > 0) {
+            for (int i = 0; i < n; ++i) {
+                const size_t at = (size_t) ((rd + i) & (fifoSize - 1));
+                drainL[(size_t) i] = fifoL[at]; drainR[(size_t) i] = fifoR[at];
+            }
+            fifoRead.store (w, std::memory_order_release);
+            analyzer.feed (drainL.data(), drainR.data(), n);
+        }
+        const double c = std::min ((double) bus.compressorReduction.exchange (0), reading.compressor * 0.85);
+        const double l = std::min ((double) bus.limiterReduction.exchange (0), reading.limiter * 0.85);
+        reading.compressor = c > -0.05 ? 0 : c;
+        reading.limiter = l > -0.05 ? 0 : l;
+    }
 
     // MARK: Film
 
@@ -350,6 +442,14 @@ private:
     Resolver resolve = resolverFor ({});
     MonitorMode monitor = MonitorMode::stereo;
     int idle = 0;
+    bool loop = false;
+    std::atomic<bool> filmOnly { false };
+
+    static constexpr int fifoSize = 1 << 16;    // about 1.4 s of output, a power of two
+    std::vector<float> fifoL, fifoR, drainL, drainR;
+    std::atomic<int64_t> fifoWrite { 0 }, fifoRead { 0 };
+    LoudnessAnalyzer analyzer;
+    Loudness reading;
     std::atomic<float> masterL { 0 }, masterR { 0 };
 
     SpinLock filmLock;

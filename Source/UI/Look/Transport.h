@@ -20,15 +20,13 @@ public:
     /// How much has been left out: 1 drops the film volume slider, 2 the meter as well, 3 Mine and Film too.
     int tightness() const { return tight; }
 
-    /// Loop and Mine/Film are kept here until the engine has them (see the report): the timeline and engine read them.
-    bool looping() const { return loop; }
-    bool filmOnly() const { return film; }
-    void setFilmOnly (bool);
-    std::function<void (bool)> onLoop, onFilmOnly;
+    /// Loop and Mine/Film drive store.loop and store.filmOnly (Store::setLoop, setFilmOnly), which tell the engine.
     /// Right-click on the loop button.
     std::function<void()> onLoopSelection;
     /// The meter was clicked: show the master effects.
     std::function<void()> onShowMaster;
+    /// The output meter, for placing the master panel next to it.
+    visage::Frame* meterFrame() const;
 
     void draw (visage::Canvas&) override;
     void resized() override;
@@ -43,7 +41,7 @@ private:
 
     Store& store;
     int token = 0, tight = 0;
-    bool loop = false, film = false, playing = false;
+    bool playing = false;
     IconButton back { Icon::backToStart, 13 }, play { Icon::play, 14 }, loopButton { Icon::repeat, 13 };
     std::unique_ptr<Timecode> time;
     std::unique_ptr<FilmButton> filmButton;

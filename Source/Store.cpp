@@ -138,8 +138,35 @@ bool Store::open (const Path& f) {
     return true;
 }
 
+void Store::setLoop (bool on) {
+    if (loop == on) return;
+    loop = on;
+    engineImpl->setLoop (on);
+    changed();
+}
+
+void Store::setFilmOnly (bool on) {
+    if (filmOnly == on) return;
+    filmOnly = on;
+    engineImpl->setFilmOnly (on);
+    changed();
+}
+
+void Store::capturePluginStates() {
+    const auto states = engineImpl->pluginStates();
+    if (states.empty()) return;
+    auto take = [&] (std::optional<std::vector<PluginSlot>>& slots) {
+        if (! slots) return;
+        for (auto& slot : *slots)
+            if (auto it = states.find (slot.id); it != states.end() && slot.winState != it->second) slot.winState = it->second;
+    };
+    for (auto& t : project.tracks) take (t.plugins);
+    if (project.groups) for (auto& g : *project.groups) take (g.plugins);
+}
+
 bool Store::save() {
     if (folder.empty()) return false;
+    capturePluginStates();
     std::string err;
     if (! saveProject (project, folder, &err)) { toast = Toast { err, true, nowSeconds() }; return false; }
     return true;
