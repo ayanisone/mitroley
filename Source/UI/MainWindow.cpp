@@ -4,8 +4,12 @@
 #include "UI/Mixer/MixerView.h"
 #include "UI/Timeline/TimelineEdits.h"
 #include "UI/Wiring.h"
+<<<<<<< HEAD
 #include "UI/FileMenu.h"
 #include "UI/Library/LibraryView.h"
+=======
+#include "UI/Inspector/Inspector.h"
+>>>>>>> momolay/inspector
 
 #ifdef _WIN32
 #include <windows.h>
@@ -194,7 +198,11 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     // The library: down the left side, and docked under the timeline. Both drag sounds onto the timeline.
     browser.hold (std::make_unique<LibraryView> (store, false, [this] { return timelinePart; }));
     timeline.hold (std::make_unique<Placeholder> ("Timeline"));
-    side.hold (std::make_unique<Placeholder> ("Inspector"));
+    {
+        auto inspector = std::make_unique<InspectorView> (store);
+        inspector->chooseVideo = [this] { picture.chooseVideo(); };
+        setSide (std::move (inspector));
+    }
     // Until the Settings sheet exists: MOMOLAY_SHOW_THEMES=1 puts the theme picker in the side panel to try it.
     if (getenv ("MOMOLAY_SHOW_THEMES")) {
         auto holder = std::make_unique<visage::Frame>();
