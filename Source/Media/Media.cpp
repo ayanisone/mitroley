@@ -49,7 +49,7 @@ struct FramePtr { AVFrame* f = av_frame_alloc(); ~FramePtr() { av_frame_free (&f
 
 } // namespace
 
-std::optional<Audio> decodeAudio (const Path& path, std::string* error) {
+std::optional<Audio> decodeAudio (const Path& path, std::string* error, double maxSeconds) {
     Input in;
     if (! in.open (path, error)) return {};
     int si = av_find_best_stream (in.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
@@ -81,7 +81,8 @@ std::optional<Audio> decodeAudio (const Path& path, std::string* error) {
     av_channel_layout_uninit (&inLayout);
 
     Audio out;
-    if (in.fmt->duration > 0) {
+    const size_t limit = maxSeconds > 0 ? (size_t) (maxSeconds * sampleRate) : 0;
+    if (in.fmt->duration > 0 && ! limit) {
         auto expect = (size_t) ((double) in.fmt->duration / AV_TIME_BASE * sampleRate) + 4096;
         out.left.reserve (expect); out.right.reserve (expect);
     }
@@ -99,7 +100,7 @@ std::optional<Audio> decodeAudio (const Path& path, std::string* error) {
     auto receive = [&] {
         while (avcodec_receive_frame (dec.ctx, frame.f) == 0) { drainFrame (frame.f); av_frame_unref (frame.f); }
     };
-    while (av_read_frame (in.fmt, pkt.p) >= 0) {
+    while ((! limit || out.left.size() < limit) && av_read_frame (in.fmt, pkt.p) >= 0) {
         if (pkt.p->stream_index == si && avcodec_send_packet (dec.ctx, pkt.p) >= 0) receive();
         av_packet_unref (pkt.p);
     }
@@ -107,6 +108,7 @@ std::optional<Audio> decodeAudio (const Path& path, std::string* error) {
     receive();
     drainFrame (nullptr);   // what the resampler still holds
     swr_free (&swr);
+    if (limit && out.left.size() > limit) { out.left.resize (limit); out.right.resize (limit); }
     if (out.left.empty()) { if (error) *error = "No sound could be read from " + utf8 (path); return {}; }
     return out;
 }

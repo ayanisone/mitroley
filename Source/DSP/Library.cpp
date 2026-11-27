@@ -263,10 +263,12 @@ bool Library::scan (std::function<void (const std::string&)> progress, std::func
 
 std::optional<SoundItem> Library::measure (const Path& file, double modified, int64_t size) {
     // FFmpeg hands every file back at 48 kHz stereo; the measuring does not depend on the rate, so it works on that.
-    auto a = Media::decodeAudio (file);
+    // Only the first minute is measured, as on the Mac; the length comes from the container.
+    auto a = Media::decodeAudio (file, nullptr, 60);
     if (! a) return std::nullopt;
     const double rate = Media::sampleRate;
-    const double total = (double) a->left.size() / rate;
+    const double decoded = (double) a->left.size() / rate;
+    const double total = decoded >= 59.9 ? std::max (decoded, Media::duration (file)) : decoded;
     const size_t frames = (size_t) std::min ((double) a->left.size(), rate * 60);
     if (frames <= 64) return std::nullopt;
     std::vector<float> mono (frames);

@@ -14,7 +14,8 @@ struct Audio {
 
 /// Decodes the first audio stream of a file (wav, aiff, mp3, aac, m4a, flac, ogg, opus, mp4, mov…) at 48 kHz stereo.
 /// Empty when the file cannot be read. Slow for long files: call it off the UI and audio threads.
-std::optional<Audio> decodeAudio (const Path&, std::string* error = nullptr);
+/// `maxSeconds`: stop after that much sound (0 = the whole file).
+std::optional<Audio> decodeAudio (const Path&, std::string* error = nullptr, double maxSeconds = 0);
 
 /// Length in seconds without decoding (from the container), or 0.
 double duration (const Path&);
