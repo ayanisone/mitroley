@@ -10,9 +10,13 @@
 #include "Frames.h"
 #include "Services/Secrets.h"
 #include "Engine/Exporter.h"
+#include "VoiceAgent.h"
+#include "Services/Dictation.h"
+#include "Base/Settings.h"
 #include <cstdio>
 
 #ifdef _WIN32
+#include <winsock2.h>
 #include <windows.h>
 #include <dpapi.h>
 #include <aclapi.h>
@@ -357,6 +361,198 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
         ElevenLabs::setting = nullptr;
     }
 
+    // 15b. The inspector's recompose, Split into Stems and Fill Ambience, with canned answers
+    {
+        Project p;
+        p.duration = 20;
+        Space a, b;
+        a.name = "Hall"; b.name = "Street";
+        p.spaces = { a, b };
+        auto scene = [] (double s, double e, const Uuid& sp) { SceneRegion r; r.start = s; r.end = e; r.spaceID = sp; r.transition = 0.2; return r; };
+        p.scenes = { scene (15, 20, a.id), scene (0, 5, a.id), scene (5, 10, a.id), scene (10, 15, b.id) };
+        auto rs = ops::ambienceRanges (p, a.id);
+        auto same = [] (double x, double y) { return std::abs (x - y) < 1e-9; };
+        check ("ambience ranges join neighbouring scenes and overlap by the transitions", rs.size() == 2 && same (rs[0].start, 0) && same (rs[0].end, 10.1)
+                   && same (rs[0].fadeIn, 0.3) && same (rs[0].fadeOut, 0.2) && same (rs[1].start, 14.9) && same (rs[1].end, 20) && same (rs[1].fadeOut, 0.5));
+
+        // The workers' store changes are taken one at a time, as the interface thread would take them.
+        std::mutex uiLock;
+        cmd::uiThread = std::this_thread::get_id();
+        cmd::post = [&] (std::function<void()> f) { std::lock_guard g (uiLock); f(); };
+        auto bytes = net::fileBytes (testdata / "click.wav");
+        std::string zipBytes;
+#ifdef _WIN32
+        {
+            auto stage = work / "stemzip";
+            std::filesystem::create_directories (stage, ec);
+            std::filesystem::copy_file (testdata / "click.wav", stage / "vocals.wav", ec);
+            std::filesystem::copy_file (testdata / "click.wav", stage / "drums.wav", ec);
+            std::wstring cmdLine = L"tar.exe -a -cf stems.zip vocals.wav drums.wav";
+            STARTUPINFOW si { sizeof (si) };
+            PROCESS_INFORMATION pi {};
+            if (CreateProcessW (nullptr, cmdLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, stage.c_str(), &si, &pi)) {
+                WaitForSingleObject (pi.hProcess, 30000);
+                CloseHandle (pi.hThread);
+                CloseHandle (pi.hProcess);
+            }
+            zipBytes = net::fileBytes (stage / "stems.zip").value_or ("");
+        }
+#endif
+        answer = [&] (const net::Request& r) {
+            if (startsWith (r.url, "https://api.elevenlabs.io/v1/sound-generation") || startsWith (r.url, "https://api.elevenlabs.io/v1/music?"))
+                return net::Response { 200, *bytes, "" };
+            if (startsWith (r.url, "https://api.elevenlabs.io/v1/music/stem-separation")) return net::Response { 200, zipBytes, "" };
+            return net::Response { 500, "{}", "" };
+        };
+        ElevenLabs::setting = [] (const std::string& key, const std::string& fallback) { return key == "elevenFormat" ? std::string ("wav_44100") : fallback; };
+
+        // Fill Ambience: one looping bed per run of the space's scenes, on the ambience track.
+        const Uuid spaceID = store.project.spaces.front().id;
+        const std::string spaceName = store.project.spaces.front().name;
+        store.mutate ([&] (Project& q) {
+            q.spaces.front().ambiencePrompt = "distant traffic hum";
+            for (size_t i = 0; i < q.scenes.size(); ++i) q.scenes[i].spaceID = i % 2 == 0 ? std::optional<Uuid> (spaceID) : std::nullopt;
+        });
+        const auto expected = ops::ambienceRanges (store.project, spaceID).size();
+        sent.clear();
+        int beds = ops::fillAmbience (store, spaceID);
+        int found = 0;
+        bool shaped = true;
+        for (auto& t : store.project.tracks)
+            if (t.kind == TrackKind::ambience)
+                for (auto& c : t.clips)
+                    if (c.prompt == "distant traffic hum") { ++found; if (! c.loop || c.gain != -6 || c.takes.size() != 2 || c.name != spaceName) shaped = false; }
+        bool looped = ! sent.empty();
+        for (auto& r : sent) if (Json::parse (r.body).value ("loop", false) != true) looped = false;
+        check ("fill ambience lays a looping bed per run of scenes", beds == (int) expected && expected > 0 && found == beds && shaped && looped
+                   && sent.size() == expected * 2, std::to_string (beds) + " beds, " + std::to_string (found) + " clips, " + std::to_string (sent.size()) + " requests");
+
+        // Recompose: another take of a music clip, from its own description, made the one that plays.
+        int mi = -1;
+        for (size_t i = 0; i < store.project.tracks.size(); ++i) if (store.project.tracks[i].kind == TrackKind::music) mi = (int) i;
+        Clip score;
+        score.name = "Score"; score.start = 2; score.duration = 8; score.prompt = "warm strings";
+        Take first; first.file = "Audio/none.wav"; first.duration = 8;
+        score.takes = { first };
+        if (mi >= 0) store.mutate ([&] (Project& q) { q.tracks[(size_t) mi].clips.push_back (score); });
+        sent.clear();
+        std::string recomposeError;
+        try { ops::recompose (store, score.id, 6.0); } catch (const std::exception& e) { recomposeError = e.what(); }
+        const Clip* back = nullptr;
+        if (auto l = store.project.locateClip (score.id)) back = &store.project.tracks[(size_t) l->first].clips[(size_t) l->second];
+        Json chunks = sent.size() == 1 ? Json::parse (sent[0].body)["composition_plan"]["chunks"] : Json();
+        check ("recompose adds a take from the clip's description and plays it", recomposeError.empty() && back && back->takes.size() == 2 && back->activeTake == 1
+                   && back->pending == 0 && std::abs (back->start - 2) < 1e-9 && chunks.is_array() && ! chunks.empty()
+                   && chunks[0]["positive_styles"][0] == "warm strings",
+               ! recomposeError.empty() ? recomposeError : chunks.is_array() ? chunks.dump().substr (0, 120) : std::string ("no request"));
+
+        // Split into Stems: each stem on its own track in a group, the clip muted.
+        std::optional<Uuid> source;
+        for (auto& t : store.project.tracks) for (auto& c : t.clips) if (! source && c.take() && c.prompt == "distant traffic hum") source = c.id;
+        const auto tracksBefore = store.project.tracks.size();
+        std::vector<std::string> names;
+        std::string why;
+        if (source) { try { names = ops::splitClipIntoStems (store, *source); } catch (const std::exception& e) { why = e.what(); } }
+        bool muted = false, grouped = false;
+        if (source) if (auto l = store.project.locateClip (*source)) muted = store.project.tracks[(size_t) l->first].clips[(size_t) l->second].muted.value_or (false);
+        if (store.project.tracks.size() == tracksBefore + 2) {
+            auto& t1 = store.project.tracks[tracksBefore];
+            auto& t2 = store.project.tracks[tracksBefore + 1];
+            grouped = t1.groupID && t1.groupID == t2.groupID && t1.name.find ("Drums") != std::string::npos && t2.kind == TrackKind::dialogue
+                      && t2.clips.size() == 1 && t2.clips[0].takes.size() == 1 && std::filesystem::exists (store.urlFor (t2.clips[0].takes[0]));
+        }
+        check ("split into stems lays each stem on a track in a group and mutes the clip", zipBytes.size() > 100 && names.size() == 2 && muted && grouped,
+               why.empty() ? std::to_string (names.size()) + " stems" : why);
+
+        cmd::post = nullptr;
+        ElevenLabs::setting = nullptr;
+        answer = nullptr;
+    }
+
+    // 15c. The voice helper: setting it up on the account, its events and tool calls (no socket, no microphone)
+    {
+        Settings prefs (work / "voice-prefs.json");
+        prefs.set ("voiceAgentStyle", "be brief");
+        int toolsMade = 0, agentsMade = 0, patched = 0;
+        Json lastConfig;
+        answer = [&] (const net::Request& r) {
+            if (r.url == "https://api.elevenlabs.io/v1/convai/tools" && r.method == "POST") {
+                ++toolsMade;
+                return net::Response { 200, Json ({ { "id", "tool" + std::to_string (toolsMade) } }).dump(), "" };
+            }
+            if (r.url == "https://api.elevenlabs.io/v1/convai/agents/create" && r.method == "POST") {
+                ++agentsMade;
+                lastConfig = Json::parse (r.body);
+                return net::Response { 200, R"({"agent_id":"agent9"})", "" };
+            }
+            if (startsWith (r.url, "https://api.elevenlabs.io/v1/convai/agents/agent9") && r.method == "PATCH") { ++patched; return net::Response { 200, "{}", "" }; }
+            if (startsWith (r.url, "https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=agent9"))
+                return net::Response { 200, R"({"signed_url":"wss://example.invalid/x"})", "" };
+            return net::Response { 500, "{}", "" };
+        };
+        sent.clear();
+        std::string id, again, url, why;
+        try {
+            id = VoiceHelper::agentID (fakeKey, prefs);
+            again = VoiceHelper::agentID (fakeKey, prefs);   // up to date: nothing is sent
+            prefs.set ("voiceAgentVoice", "V1");             // a change: the same agent is updated, the tools kept
+            VoiceHelper::agentID (fakeKey, prefs);
+            url = VoiceHelper::signedURL (fakeKey, id);
+        } catch (const std::exception& e) { why = e.what(); }
+        auto& cfg = lastConfig["conversation_config"];
+        check ("voice helper is made once on the account with its two tools", why.empty() && id == "agent9" && again == id && toolsMade == 2 && agentsMade == 1
+                   && patched == 1 && prefs.string ("voiceToolIDs") == "tool1,tool2" && url == "wss://example.invalid/x"
+                   && sent.size() == 5 && sent[0].header ("xi-api-key") == fakeKey
+                   && cfg["tts"]["model_id"] == "eleven_v4_turbo" && cfg["tts"]["agent_output_audio_format"] == "pcm_16000"
+                   && cfg["agent"]["prompt"]["tool_ids"].size() == 2 && cfg["language_presets"].contains ("bn")
+                   && cfg["agent"]["prompt"]["prompt"].get<std::string>().find ("HOW TO BEHAVE. be brief") != std::string::npos
+                   && cfg["agent"]["prompt"]["prompt"].get<std::string>().find ("- get_project: ") != std::string::npos, why);
+        answer = [] (const net::Request&) { return net::Response { 403, "{}", "" }; };
+        prefs.set ("voiceAgentVoice", "V2");
+        why.clear();
+        try { VoiceHelper::agentID (fakeKey, prefs); } catch (const std::exception& e) { why = e.what(); }
+        check ("a key without agents says so", why.find ("not allowed to use agents") != std::string::npos, why);
+        answer = nullptr;
+
+        VoiceHelper::Session v;
+        int played = 0;
+        std::vector<std::pair<std::string, Json>> calls;
+        v.play = [&] (const std::string&) { ++played; };
+        v.runTool = [&] (const std::string& t, const Json& p) { calls.push_back ({ t, p }); return VoiceHelper::run (store, c, t, p); };
+        v.state = VoiceHelper::Session::State::listening;
+        auto pong = v.handle (Json::parse (R"({"type":"ping","ping_event":{"event_id":7}})"), 1);
+        v.handle (Json::parse (R"({"type":"audio","audio_event":{"event_id":3,"audio_base_64":"AAAA"}})"), 1);
+        const bool speaking = v.state == VoiceHelper::Session::State::speaking;
+        v.handle (Json::parse (R"({"type":"interruption","interruption_event":{"event_id":5}})"), 2);
+        v.handle (Json::parse (R"({"type":"audio","audio_event":{"event_id":4,"audio_base_64":"AAAA"}})"), 2);   // part of the cut answer
+        v.handle (Json::parse (R"({"type":"user_transcript","user_transcription_event":{"user_transcript":"pick the scissors"}})"), 2);
+        auto result = v.handle (Json::parse (R"({"type":"client_tool_call","client_tool_call":{"tool_call_id":"c1","tool_name":"run_command",
+            "parameters":{"name":"set_tool","arguments_json":"{\"tool\":\"scissors\"}"}}})"), 3);
+        auto bad = v.handle (Json::parse (R"({"type":"client_tool_call","client_tool_call":{"tool_call_id":"c2","tool_name":"run_command",
+            "parameters":{"name":"fly","arguments_json":"{}"}}})"), 3);
+        auto looked = VoiceHelper::run (store, c, "run_command", { { "name", "look" }, { "arguments_json", "{}" } });
+        auto r1 = result.size() == 1 ? Json::parse (result[0]) : Json(), r2 = bad.size() == 1 ? Json::parse (bad[0]) : Json();
+        check ("voice helper events: pong, speech, interruption and tool calls", pong.size() == 1 && Json::parse (pong[0])["event_id"] == 7 && speaking
+                   && played == 1 && v.heard == "pick the scissors" && store.tool == Tool::scissors && r1["tool_call_id"] == "c1" && r1["is_error"] == false
+                   && r2["is_error"] == true && r2["result"].get<std::string>().find ("There is no command called fly") == 0
+                   && ! looked.second && Json::parse (looked.first)["tool"] == "scissors" && v.state == VoiceHelper::Session::State::listening);
+        store.tool = Tool::pointer;
+        // Talking over the helper: its echo is learned, then a louder voice cuts in and the held-back audio is sent.
+        VoiceHelper::Session m;
+        m.state = VoiceHelper::Session::State::speaking;
+        m.playLevel = 0.1f;
+        size_t sentBack = 0;
+        for (int i = 0; i < 10; ++i) sentBack += m.microphone ("e" + std::to_string (i), 0.02f, 1).size();
+        std::vector<std::string> cut;
+        for (int i = 0; i < 3 && cut.empty(); ++i) cut = m.microphone ("p" + std::to_string (i), 0.3f, 1);
+        check ("talking over the helper interrupts it and sends what it held back", sentBack == 0 && ! cut.empty() && m.state == VoiceHelper::Session::State::listening
+                   && Json::parse (cut.back())["user_audio_chunk"] == "p2");
+        check ("dictation: the typed text leads, and refusals are explained",
+               Dictation::lead ("make it") == "make it " && Dictation::lead ("") == "" && Dictation::lead ("hi ") == "hi "
+                   && Dictation::explain ((int32_t) 0x80070005u).find ("Microphone") != std::string::npos
+                   && Dictation::explain ((int32_t) 0x80045509u).find ("Online speech recognition") != std::string::npos);
+    }
+
     // 16. Claude: the request, a turn with a tool, and mending a stopped turn
     {
         Agents agents (store);
@@ -479,6 +675,37 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
                    && replies[6]["error"]["code"] == -32601);
 #endif
     }
+
+#ifdef _WIN32
+    // 19. Stop closes a request in flight: a loopback listener that never answers, and a cancel from another thread
+    {
+        net::intercept = nullptr;
+        WSADATA wsa;
+        WSAStartup (MAKEWORD (2, 2), &wsa);
+        SOCKET ls = socket (AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in addr {};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        bind (ls, (sockaddr*) &addr, sizeof (addr));
+        int len = sizeof (addr);
+        getsockname (ls, (sockaddr*) &addr, &len);
+        listen (ls, 1);
+        net::Request r;
+        r.url = "http://127.0.0.1:" + std::to_string (ntohs (addr.sin_port)) + "/never";
+        r.timeout = 20;
+        r.cancel = std::make_shared<net::Cancel>();
+        auto canceller = std::thread ([c = r.cancel] { std::this_thread::sleep_for (std::chrono::milliseconds (400)); c->cancel(); });
+        auto t0 = std::chrono::steady_clock::now();
+        auto res = net::send (r);
+        double took = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        canceller.join();
+        auto again = net::send (r);
+        closesocket (ls);
+        check ("Stop closes a request in flight at once", res.status == 0 && res.error == "Stopped." && took < 5 && again.error == "Stopped.",
+               res.error + ", " + std::to_string (took) + " s");
+    }
+#endif
 
     net::intercept = nullptr;
     Secrets::useOverride = false;
