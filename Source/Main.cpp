@@ -1,5 +1,6 @@
 #include "Store.h"
 #include "SelfTest.h"
+#include "Commands/CommandTest.h"
 #include "UI/MainWindow.h"
 #include <cstdio>
 
@@ -43,6 +44,13 @@ int run() {
         if (args[i] == "--selftest") {
             attachConsole();
             return mt::SelfTest::run (i + 1 < args.size() ? args[i + 1] : mt::utf8 (std::filesystem::current_path()));
+        }
+
+    // momolay --commandtest <session> <testdata>: the offline checks of the command layer, the bridge and the requests.
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i] == "--commandtest") {
+            attachConsole();
+            return mt::CommandTest::run (i + 1 < args.size() ? args[i + 1] : "", i + 2 < args.size() ? args[i + 2] : "");
         }
 
     mt::Store store;

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "momolay": {
+      "command": "D:\\Projects\\mo\\commands\\b\\Release\\momolay-mcp.exe"
+    }
+  }
+}
