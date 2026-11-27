@@ -32,8 +32,19 @@ std::vector<Plugins::Found> scan() { return {}; }
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
+#include "pluginterfaces/gui/iplugview.h"
 #include <cstring>
 #include <mutex>
+#include <atomic>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+// The plug-in window's frame interface: its id is not defined in the SDK parts this build links.
+namespace Steinberg { DEF_CLASS_IID (IPlugFrame) }
 
 namespace mt::Vst3 {
 
@@ -108,11 +119,69 @@ bool readPart (const std::vector<uint8_t>& d, size_t& at, std::vector<uint8_t>& 
     return true;
 }
 
+// MARK: Edits from the plug-in's own window
+
+/// Takes the controller's edits (a knob turned in the plug-in's window) to the processor at its next block, and
+/// resizes the window when the view asks to. Owned by the unit; the plug-in only borrows it.
+class Bridge : public IComponentHandler, public IPlugFrame {
+public:
+    tresult PLUGIN_API queryInterface (const TUID iid, void** obj) override {
+        QUERY_INTERFACE (iid, obj, FUnknown::iid, IComponentHandler)
+        QUERY_INTERFACE (iid, obj, IComponentHandler::iid, IComponentHandler)
+        QUERY_INTERFACE (iid, obj, IPlugFrame::iid, IPlugFrame)
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    uint32 PLUGIN_API addRef() override { return 1; }
+    uint32 PLUGIN_API release() override { return 1; }
+
+    tresult PLUGIN_API beginEdit (ParamID) override { return kResultOk; }
+    tresult PLUGIN_API performEdit (ParamID id, ParamValue v) override {
+        while (lock.test_and_set (std::memory_order_acquire)) {}
+        pending.push_back ({ id, v });
+        lock.clear (std::memory_order_release);
+        return kResultOk;
+    }
+    tresult PLUGIN_API endEdit (ParamID) override { return kResultOk; }
+    tresult PLUGIN_API restartComponent (int32) override { return kResultOk; }
+
+    tresult PLUGIN_API resizeView (IPlugView* view, ViewRect* r) override {
+        if (! view || ! r) return kInvalidArgument;
+#ifdef _WIN32
+        if (window) {
+            RECT rc { 0, 0, r->getWidth(), r->getHeight() };
+            HWND top = (HWND) window;
+            AdjustWindowRectEx (&rc, (DWORD) GetWindowLongPtrW (top, GWL_STYLE), FALSE, (DWORD) GetWindowLongPtrW (top, GWL_EXSTYLE));
+            SetWindowPos (top, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+#endif
+        return view->onSize (r);
+    }
+
+    /// The audio thread: moves what was edited into the block's parameter changes. Never waits.
+    void drain (ParameterChanges& into) {
+        if (lock.test_and_set (std::memory_order_acquire)) return;
+        for (auto& [id, v] : pending) {
+            int32 index = 0;
+            if (auto* q = into.addParameterData (id, index)) q->addPoint (0, v, index);
+        }
+        pending.clear();
+        lock.clear (std::memory_order_release);
+    }
+
+    void* window = nullptr;
+private:
+    std::atomic_flag lock = ATOMIC_FLAG_INIT;
+    std::vector<std::pair<ParamID, ParamValue>> pending;
+};
+
 // MARK: The unit
 
 class Vst3Unit : public Unit {
 public:
     ~Vst3Unit() override {
+        closeEditor();
+        if (controller) controller->setComponentHandler (nullptr);
         if (processor && active) processor->setProcessing (false);
         if (component && active) component->setActive (false);
         data.unprepare();
@@ -130,6 +199,7 @@ public:
         component = provider->getComponentPtr();
         controller = provider->getControllerPtr();
         if (! component) { why = "The plug-in would not start"; return false; }
+        if (controller) controller->setComponentHandler (&bridge);
         processor = U::cast<IAudioProcessor> (component);
         if (! processor) { why = "The plug-in does not process audio"; return false; }
         if (processor->canProcessSampleSize (kSample32) != kResultTrue) { why = "The plug-in does not take 32-bit audio"; return false; }
@@ -227,6 +297,7 @@ public:
             for (int32 c = 0; c < data.inputs[b].numChannels; ++c) std::fill (data.inputs[b].channelBuffers32[c], data.inputs[b].channelBuffers32[c] + frames, 0.0f);
         inChanges.clearQueue();
         outChanges.clearQueue();
+        bridge.drain (inChanges);
         inEvents.clear();
         outEvents.clear();
         context.projectTimeSamples = position;
@@ -242,7 +313,37 @@ public:
         }
     }
 
+    bool openEditor (void* parent, int& w, int& h) override {
+#ifdef _WIN32
+        if (! controller || ! parent) return false;
+        closeEditor();
+        IPlugView* v = controller->createView (ViewType::kEditor);
+        if (! v) return false;
+        view = owned (v);
+        if (view->isPlatformTypeSupported (kPlatformTypeHWND) != kResultTrue) { view = nullptr; return false; }
+        bridge.window = parent;
+        view->setFrame (&bridge);
+        if (view->attached (parent, kPlatformTypeHWND) != kResultOk) { view->setFrame (nullptr); view = nullptr; bridge.window = nullptr; return false; }
+        ViewRect r;
+        if (view->getSize (&r) == kResultOk) { w = r.getWidth(); h = r.getHeight(); }
+        return true;
+#else
+        (void) parent; (void) w; (void) h;
+        return false;
+#endif
+    }
+
+    void closeEditor() override {
+        if (! view) return;
+        view->removed();
+        view->setFrame (nullptr);
+        view = nullptr;
+        bridge.window = nullptr;
+    }
+
 private:
+    Bridge bridge;      // declared first: the plug-in may hold it until it is let go below
+    IPtr<IPlugView> view;
     Module::Ptr module;
     IPtr<PlugProvider> provider;
     IPtr<IComponent> component;

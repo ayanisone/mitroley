@@ -27,6 +27,10 @@ public:
     virtual void restore (const PluginSlot& s) { configure (s); }
     /// The unit's own settings now, as they go in the slot's `winState` (base64). Empty if it has none.
     virtual std::string state() const { return {}; }
+    /// The plug-in's own editor (a VST3's IPlugView), put into the native window `parent` (an HWND). Sets its size
+    /// in pixels. False when it has none. The interface's thread only.
+    virtual bool openEditor (void* /*parent*/, int& /*w*/, int& /*h*/) { return false; }
+    virtual void closeEditor() {}
     std::atomic<bool> bypass { false };
     Uuid slot;
     uint32_t type = kTypeEffect, subtype = 0, manufacturer = 0;

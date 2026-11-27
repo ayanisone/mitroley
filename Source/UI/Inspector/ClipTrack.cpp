@@ -4,6 +4,7 @@
 #include "Inspector.h"
 #include "StoreEdits.h"
 #include "Engine/Plugins.h"
+#include "UI/PluginWindows.h"
 #include "UI/Mixer/Panels.h"
 #include "UI/Mixer/MixerActions.h"
 #include <thread>
@@ -548,6 +549,9 @@ static void pluginSection (InspectorView& v, Form& f, const Uuid& id) {
                 makers[x.maker.empty() ? std::string ("Other") : x.maker].item (x.name, [&s, id, slot] {
                     s.capturePluginStates();
                     edits::track (s, id, [slot] (Track& t) { if (! t.plugins) t.plugins.emplace(); t.plugins->push_back (slot); });
+                    // As on the Mac, a plug-in just added opens its window.
+                    const Uuid sid = slot.id;
+                    visage::runOnEventThread ([&s, sid] { PluginWindows::open (s, sid); });
                 });
             }
             for (auto& [maker, sub] : makers) m.sub (maker, sub);
@@ -589,9 +593,12 @@ static void pluginSection (InspectorView& v, Form& f, const Uuid& id) {
         Hints::attach (*rm, "Remove from the track");
         row->place = [rm] (PlateRow& r) { rm->setBounds (r.width() - 30, (r.height() - 20) / 2, 20, 20); };
         row->click = [&s, id, sid, slot, row] (const visage::MouseEvent& e) {
-            // The switch toggles bypass; plug-in windows are not built yet on Windows.
-            if (e.position.x > row->width() - 76 && e.position.x < row->width() - 34)
+            // The switch toggles bypass; anywhere else opens the plug-in's own window (Plugins.swift openPlugin).
+            if (e.position.x > row->width() - 76 && e.position.x < row->width() - 34) {
                 if (auto* p = slot()) { bool b = ! p->bypass; visage::runOnEventThread ([&s, id, sid, b] { edits::setPluginBypass (s, id, sid, b); }); }
+            } else if (e.position.x < row->width() - 76) {
+                visage::runOnEventThread ([&s, sid] { PluginWindows::open (s, sid); });
+            }
         };
         Hints::attach (*row, [slot] { auto* p = slot(); return std::string (p && p->bypass ? "Switch on" : "Bypass"); });
     }

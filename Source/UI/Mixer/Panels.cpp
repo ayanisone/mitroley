@@ -1,6 +1,8 @@
 #include "Panels.h"
 #include "Controls.h"
 #include "MixerActions.h"
+#include "Engine/Plugins.h"
+#include "UI/PluginWindows.h"
 #include <visage/widgets.h>
 #include <deque>
 
@@ -692,6 +694,20 @@ void typeLevel (Store&, visage::Frame* from, visage::Point at, double now, std::
 
 // MARK: - Menus
 
+namespace {
+/// The plug-ins on a track or bus, each opening its own window (the inspector's plug-in rows do the same).
+void pluginItems (Menu& m, Store& store, const std::optional<std::vector<PluginSlot>>& slots) {
+    if (! slots || slots->empty()) return;
+    Store* s = &store;
+    m.separator();
+    m.heading ("Plug-in Windows");
+    for (auto& sl : *slots) {
+        const Uuid sid = sl.id;
+        m.item (sl.name + (sl.bypass ? "  (bypassed)" : ""), [s, sid] { PluginWindows::open (*s, sid); }, Plugins::isInstalled (sl));
+    }
+}
+}
+
 void outputMenu (Store& store, visage::Frame* from, visage::Point at, const Uuid& id) {
     auto* t = findTrack (store.project, id);
     if (! t) return;
@@ -711,6 +727,7 @@ void outputMenu (Store& store, visage::Frame* from, visage::Point at, const Uuid
             h->ask (from, { at.x - 1, at.y - 1, 2, 2 }, "Name the bus", "Tracks sent to a bus share one fader, mute and solo, and can share one sound.",
                     nextBusName (s->project), [s, id] (std::string name) { setGroup (*s, name, { id }); });
     });
+    pluginItems (m, store, t->plugins);
     m.show (from, at);
 }
 
@@ -749,6 +766,7 @@ void busMenu (Store& store, visage::Frame* from, visage::Point at, const Uuid& i
             h->ask (from, { at.x - 1, at.y - 1, 2, 2 }, "Rename the bus", "", name, [s, id] (std::string n) { editGroup (*s, id, [n] (TrackGroup& gr) { gr.name = n; }); });
     });
     m.item ("Remove the Bus", [s, id] { ungroup (*s, id); });
+    pluginItems (m, store, g->plugins);
     m.show (from, at);
 }
 

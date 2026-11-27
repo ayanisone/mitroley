@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Model/Model.h"
+#include <functional>
 #include <map>
 #include <optional>
 
@@ -40,6 +41,12 @@ public:
     virtual void setFilmOnly (bool) = 0;
     /// The current settings of every loaded plug-in, base64, by slot id (Plugins::state), for saving in the project.
     virtual std::map<Uuid, std::string> pluginStates() = 0;
+    /// Puts a loaded plug-in's own editor into the native window `parent` and sets its size (PluginWindows.open).
+    /// False when the slot is not loaded or has no editor. When the graph is rebuilt the editor moves to the new
+    /// unit in the same window; if the slot is gone, `editorLost` is called with it.
+    virtual bool openPluginEditor (const Uuid& /*slot*/, void* /*parent*/, int& /*w*/, int& /*h*/) { return false; }
+    virtual void closePluginEditor (const Uuid& /*slot*/) {}
+    std::function<void (const Uuid&)> editorLost;
 };
 
 /// The real engine, or a silent one until it exists.
