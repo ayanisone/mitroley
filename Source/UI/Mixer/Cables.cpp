@@ -55,7 +55,9 @@ bool CableSim::step (double dtd) {
 
 // MARK: - Cables
 
-Cables::Cables (Store& s, bool c) : store (s), console (c) {}
+Cables::Cables (Store& s, bool c) : store (s), console (c) {
+    Hints::attach (*this, "Pull the plug out of a track's jack and carry it to a bus or the master to send it there, or onto another track to sidechain. Any cable can also be taken by its middle and pulled: it swings back when you let go. Right-click a jack for the routing menu and how the cables look.");
+}
 
 std::vector<Cables::Port> Cables::ports() {
     const auto& p = store.project;

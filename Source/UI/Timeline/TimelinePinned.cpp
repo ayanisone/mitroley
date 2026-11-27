@@ -267,9 +267,10 @@ void Pinned::mouseMove (const visage::MouseEvent& e) {
     if (e.position.y < rulerH) setCursorStyle (loopEdge (e.position.x) ? visage::MouseCursor::HorizontalResize : visage::MouseCursor::Arrow);
     else if (sceneAt (e.position, edge) && edge) setCursorStyle (visage::MouseCursor::HorizontalResize);
     else setCursorStyle (visage::MouseCursor::Arrow);
+    hoverHint (hint, e.position.y < rulerH ? "Drag to move the playhead. Ctrl-click twice, or Shift-drag, to set a loop. Drag a loop edge to resize it, Alt-drag to move it." : "");
 }
 
-void Pinned::mouseExit (const visage::MouseEvent&) { setCursorStyle (visage::MouseCursor::Arrow); }
+void Pinned::mouseExit (const visage::MouseEvent&) { hoverHint (hint, ""); setCursorStyle (visage::MouseCursor::Arrow); }
 
 void Pinned::mouseDown (const visage::MouseEvent& e) {
     if (sh.focus) sh.focus();

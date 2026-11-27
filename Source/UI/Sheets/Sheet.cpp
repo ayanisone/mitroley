@@ -303,7 +303,7 @@ void reveal (const Path& p) {
 std::string shortPath (const Path& p) {
     auto s = utf8 (p);
 #ifdef _WIN32
-    if (const char* home = getenv ("USERPROFILE"); home && startsWith (s, home)) return "~" + s.substr (strlen (home));
+    if (const auto home = envVar ("USERPROFILE"); ! home.empty() && startsWith (s, home)) return "~" + s.substr (home.size());
 #endif
     return s;
 }

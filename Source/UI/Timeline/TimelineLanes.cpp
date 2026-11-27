@@ -203,6 +203,15 @@ void Lanes::drawTrack (visage::Canvas& c, const RowBox& r, const Track& t, float
         c.roundedRectangle (dx + 5, y + 6, tw, 16, 4);
         c.setColor (white (1));
         c.text (visage::String (tc), font (10.5f, true), visage::Font::kCenter, dx + 5, y + 6, tw, 16);
+        // The sound's name, as the tag under the pointer while it is carried (Library.swift's drag preview).
+        if (! sh.fileDrop->name.empty()) {
+            const float nw = std::min (260.0f, textWidth (sh.fileDrop->name, 11, true) + 16);
+            c.setColor (vc (Theme::current().panel.mix (Colour::hex (0xffffff), 0.1)));
+            c.roundedRectangle (dx + 5, y + 25, nw, 18, 9);
+            c.setColor (white (0.2f));
+            c.roundedRectangleBorder (dx + 5, y + 25, nw, 18, 9, 1);
+            drawText (c, sh.fileDrop->name, 11, true, white (1), dx + 13, y + 25, nw - 16, 18);
+        }
     }
 }
 
@@ -402,7 +411,7 @@ void Lanes::drawLane (visage::Canvas& c, const RowBox& r, const Track& t, AutoPa
             float kx = xOf (k.time), ky = autoY (param, k.value, y);
             if (kx < -12 || kx > width() + 12) continue;
             bool held = mode == Mode::key && gTrack == t.id && kOrigin && kOrigin->id == k.id;
-            float d = held ? 13 : 10;
+            float d = held ? 13.0f : 10.0f;
             c.setColor (held ? white (1) : col (kc));
             c.circle (kx - d / 2, ky - d / 2, d);
             c.setColor (white (0.9f));
@@ -490,9 +499,15 @@ void Lanes::updateCursor (visage::Point p) {
 
 // MARK: - Gestures
 
-void Lanes::mouseMove (const visage::MouseEvent& e) { if (mode == Mode::none) updateCursor (e.position); }
+void Lanes::mouseMove (const visage::MouseEvent& e) {
+    if (mode != Mode::none) return;
+    updateCursor (e.position);
+    const auto h = hitAt (e.position);
+    hoverHint (hint, h.kind == Hit::Kind::crossfade ? "Crossfade: drag an edge to change its length, drag the middle to move it" : "");
+}
 
 void Lanes::mouseExit (const visage::MouseEvent&) {
+    hoverHint (hint, "");
     if (hoverClip && mode == Mode::none) { hoverClip.reset(); redraw(); }
     setCursorStyle (visage::MouseCursor::Arrow);
 }
@@ -837,7 +852,7 @@ void Lanes::pollDrop() {
                 // Within 7 points of the playhead it lands exactly on it.
                 double t = std::max (0.0, timeAt (x));
                 if (std::abs (t - sh.playhead()) * sh.pps < 7) t = sh.playhead();
-                d = Shared::Drop { *track, t, dragLength };
+                d = Shared::Drop { *track, t, dragLength, dragFiles.empty() ? std::string() : utf8 (pathFrom (dragFiles.front()).stem()) + (dragFiles.size() > 1 ? fmt ("  +%d", (int) dragFiles.size() - 1) : std::string()) };
             }
     }
     bool same = d.has_value() == sh.fileDrop.has_value() && (! d || (d->track == sh.fileDrop->track && d->at == sh.fileDrop->at));

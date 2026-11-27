@@ -124,7 +124,7 @@ EditRow::EditRow (std::string placeholder, Text g, std::function<void (const std
     : box (std::make_unique<Box>()), get (std::move (g)), set (std::move (s)), minHeight (minH), multi (minH > 0) {
     box->setFont (uiFont (13));
     box->setDefaultText (placeholder);
-    box->setMargin (9, multi ? 8 : 0);
+    box->setMargin (9, multi ? 8.0f : 0.0f);
     box->setBackgroundRounding (7);
     if (multi) { box->setMultiLine (true); box->setLineBreaks(); box->setJustification (visage::Font::kTopLeft); }
     else box->setTextFieldEntry();
@@ -148,6 +148,7 @@ EditRow::EditRow (std::string placeholder, Text g, std::function<void (const std
 EditRow::~EditRow() = default;
 
 std::string EditRow::current() const { return box->text().toUtf8(); }
+void EditRow::alignRight() { box->setJustification (visage::Font::kRight); }
 void EditRow::clear() { shown.clear(); box->setText (""); }
 
 float EditRow::measure (float w) {
@@ -196,6 +197,7 @@ void FieldRow::timeEntry (std::function<std::optional<double>()> g, std::functio
     auto text = [g] { auto v = g(); return v ? showTime (*v) : std::string(); };
     entry = std::make_unique<EditRow> ("", text, nullptr);
     auto* e = entry.get();
+    e->alignRight();
     e->done = [this, e, s, g, r] {
         auto typed = e->current();
         if (auto v = parseTime (typed)) s (clamp (std::round (*v * 10) / 10, r.lo, r.hi));
@@ -215,7 +217,7 @@ void FieldRow::sync() {
 }
 
 void FieldRow::resized() {
-    float y = 17, gap = entry ? 8 : 0, ew = entry ? entryWidth : 0;
+    float y = 17, gap = entry ? 8.0f : 0.0f, ew = entry ? entryWidth : 0.0f;
     if (control) control->setBounds (0, y + (controlHeight - Slide::kHeight) / 2, width() - ew - gap, Slide::kHeight);
     if (entry) entry->setBounds (width() - ew, y, ew, 26);
 }

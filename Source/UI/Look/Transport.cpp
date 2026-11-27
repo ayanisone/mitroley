@@ -123,6 +123,7 @@ TransportBar::TransportBar (Store& s) : GlassPanel (Kind::floating, Shape::capsu
     loopButton.setPressScale (0.88f);
     loopButton.setWeight (1.4f);
     loopButton.onClick = [this] { store.setLoop (! store.loop); };
+    Hints::attach (loopButton, [this] { return std::string (store.project.loopRange() ? "Loop the marked section" : "Loop the whole film. Shift-drag on the ruler to loop a section."); });
     loopButton.onMenu = [this] (const visage::MouseEvent&) {
         visage::PopupMenu m;
         m.addOption (1, "Loop Selection").enable (onLoopSelection != nullptr);

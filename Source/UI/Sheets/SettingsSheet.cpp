@@ -37,6 +37,9 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     autosave = std::make_unique<Picker> (std::vector<Picker::Option> { { "0", "After every change" }, { "60", "Every minute" }, { "300", "Every 5 minutes" }, { "600", "Every 10 minutes" } },
         [st] { return std::to_string ((int) st->settings().number ("autosaveSeconds", 0)); },
         [st] (const std::string& v) { st->settings().set ("autosaveSeconds", std::stod (v)); st->settings().save(); });
+    sliders = std::make_unique<Picker> (std::vector<Picker::Option> { { "gradient", "Track colour, fading in" }, { "accent", "Theme colour, fading in" }, { "classic", "Flat colour (as before)" } },
+        [st] { return st->settings().string ("controlLook", "gradient"); },
+        [st] (const std::string& v) { st->settings().set ("controlLook", v); st->settings().save(); Theme::setControls (v); st->changed(); });
     mixerStyle = picker ({ { "console", "Console" }, { "classic", "Cards (as before)" } }, "mixerStyle", "console");
     cables = std::make_unique<Picker> (std::vector<Picker::Option> { { "0", "Fading into where they go" }, { "1", "Dotted" }, { "2", "Flat colour (as before)" } },
         [st] { return std::to_string ((int) st->settings().number ("cableLook", 0)); },
@@ -91,6 +94,7 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     control (startupSound, 20);
     text ("Theme");
     control (*themes, 300);
+    labelled ("Sliders", *sliders, PillButton::kHeight, 210);
     labelled ("Mixer", *mixerStyle, PillButton::kHeight, 170);
     labelled ("Cables", *cables, PillButton::kHeight, 210);
     control (pointer, 20);

@@ -102,6 +102,8 @@ public:
     std::function<void()> submit;
     std::string current() const;
     void clear();
+    /// The text sits at the right, as a number in a box does (TimeEntry).
+    void alignRight();
 
     class Box;
 private:

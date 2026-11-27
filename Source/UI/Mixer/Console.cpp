@@ -129,6 +129,31 @@ public:
         readout.text = [this] { return decibels (fader.g.value()); };
         readout.setIgnoresMouseEvents (true, false);
         add (readout);
+        // The Mac's hover hints (Console.swift).
+        if (kind == Kind::track) {
+            Hints::attach (knob, "Pan: drag up or down. Double-click for the centre.");
+            Hints::attach (room, "Room panner: place this track around and above the listener, as an object");
+            Hints::attach (k4, [this] {
+                auto* t = track();
+                bool any = false;
+                if (t) for (auto& [k, keys] : t->automation) if (! keys.empty()) any = true;
+                return std::string (any ? "Automation on this track. Click to pick which lane the timeline shows."
+                                        : "Automation: none on this track. Click to open a lane on the timeline and draw some.");
+            });
+            Hints::attach (duck, [this] {
+                auto* t = track();
+                return t && t->duck ? fmt ("Sidechain is on: this track dips %.0f dB", t->duck->depth) : std::string ("Sidechain: dip this track while another one is heard");
+            });
+            Hints::attach (out, "Output: straight to the master, or through a bus");
+        } else if (kind == Kind::bus) {
+            Hints::attach (k3, [this] {
+                auto* g = group();
+                auto sound = g ? presetOf (g->plugins) : std::nullopt;
+                return sound ? "This bus has the " + *sound + " sound. Click to change it." : std::string ("One sound for everything on this bus. Tracks placed as objects in the room skip it.");
+            });
+            Hints::attach (k4, "Rename or remove this bus. Removing it sends its tracks to the master.");
+            Hints::attach (out, "A bus plays into the master");
+        }
     }
 
     const Track* track() const { return findTrack (store.project, id); }
@@ -250,7 +275,9 @@ public:
 /// The line between two strips is a handle: drag it to make every strip wider or narrower; double-click to fill again.
 class StripHandle : public visage::Frame {
 public:
-    explicit StripHandle (ConsoleMixer& m) : mixer (m) {}
+    explicit StripHandle (ConsoleMixer& m) : mixer (m) {
+        Hints::attach (*this, "Drag to make the mixer's strips wider or narrower. Double-click to have them fill the width again.");
+    }
     void draw (visage::Canvas& c) override {
         if (! dragging) return;
         c.setColor (vc (Theme::accent().opacity (0.7)));

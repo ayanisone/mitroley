@@ -3,7 +3,9 @@
 #include "UI/Mixer/Panels.h"
 #include "UI/Timeline/TimelineEdits.h"
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <commdlg.h>
 #endif
