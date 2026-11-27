@@ -77,9 +77,13 @@ void Corner::draw (visage::Canvas& c) {
 void Corner::mouseMove (const visage::MouseEvent& e) {
     bool g = inside (gridButton(), e.position), s = inside (scissors(), e.position);
     if (g != overGrid || s != overCut) { overGrid = g; overCut = s; redraw(); }
+    const bool pill = inside ({ pillX(), pillY(), segW * 3, pillH }, e.position);
+    hoverHint (hint, g ? "Grid lines, grid size, zoom and track height" : s ? "Split the scene at the playhead (Ctrl+B)"
+                     : pill ? "Slip: clips move freely. Snap: clips pull to scenes, other clips and the playhead. Grid: clips lock to the time grid. Hold Ctrl while dragging to move freely in any mode." : "");
 }
 
 void Corner::mouseExit (const visage::MouseEvent&) {
+    hoverHint (hint, "");
     if (overGrid || overCut) { overGrid = overCut = false; redraw(); }
 }
 
@@ -478,9 +482,27 @@ void Headers::mouseMove (const visage::MouseEvent& e) {
     auto add = addTrackBox();
     bool overAdd = inside ({ add.x() - 4, add.y() - 4, add.width() + 8, add.height() + 8 }, e.position);
     setCursorStyle (edge ? visage::MouseCursor::VerticalResize : overAdd ? visage::MouseCursor::Pointing : visage::MouseCursor::Arrow);
+    // The Mac's hints on the name, the spatial mark and the pan.
+    std::string h;
+    for (auto& r : sh.layout.rows) {
+        if (r.kind != RowBox::Kind::track) continue;
+        const int ti = sh.project().trackIndex (r.id);
+        if (ti < 0) continue;
+        const Track* t = &sh.project().tracks[(size_t) ti];
+        auto p = parts (r, *t);
+        if (! inside (p.row, e.position)) continue;
+        if (inside (p.pan, e.position)) h = "Pan: " + Slide::side (t->spatial ? t->position.x : t->pan) + ". Double-click to centre.";
+        else if (t->spatial && e.position.x >= p.spatialX - 2 && e.position.x < p.spatialX + 12 && e.position.y >= p.name.y() && e.position.y < p.name.bottom()) h = "Spatial object";
+        else if (inside (p.name, e.position)) h = "Double-click to rename";
+        break;
+    }
+    hoverHint (hint, h);
 }
 
-void Headers::mouseExit (const visage::MouseEvent&) { if (drag == Drag::none) setCursorStyle (visage::MouseCursor::Arrow); }
+void Headers::mouseExit (const visage::MouseEvent&) {
+    hoverHint (hint, "");
+    if (drag == Drag::none) setCursorStyle (visage::MouseCursor::Arrow);
+}
 
 void Headers::mouseDown (const visage::MouseEvent& e) {
     auto& s = sh.store;

@@ -238,8 +238,10 @@ void Backdrop::timerCallback() {
     render (now);
     ++frames;
     if (now - statsAt > 2) {
-        if (auto* path = getenv ("MOMOLAY_BACKDROP_STATS"))
-            if (auto* f = fopen (path, "a")) { fprintf (f, "%.1f fps, level %d\n", frames / (now - statsAt), (int) level); fclose (f); }
+        if (const auto path = envVar ("MOMOLAY_BACKDROP_STATS"); ! path.empty()) {
+            FILE* f = nullptr;
+            if (fopen_s (&f, path.c_str(), "a") == 0 && f) { fprintf (f, "%.1f fps, level %d\n", frames / (now - statsAt), (int) level); fclose (f); }
+        }
         statsAt = now; frames = 0;
     }
 }

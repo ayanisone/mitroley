@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "UI/Extras.h"
+#include "UI/PluginWindows.h"
 #include "UI/Look/ThemePicker.h"
 #include "UI/Timeline/TimelineView.h"
 #include "UI/Mixer/MixerView.h"
@@ -260,6 +262,12 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     sheets = std::make_unique<SheetLayer> (store);
     addChild (sheets.get());
     toolbar->onRoom = [this] { openRoom(); };
+    // The opening and, when the last run crashed, the bar about its report (Extras.swift).
+    crashBar = std::make_unique<Extras::CrashBar> (store);
+    addChild (crashBar.get());
+    splash = std::make_unique<Extras::Splash>();
+    addChild (splash.get());
+    splash->start (store);
 
     listenToken = store.listen ([this] { storeChanged(); });
     storeChanged();
@@ -279,6 +287,7 @@ void MainWindow::openRoom() {
 
 MainWindow::~MainWindow() {
     store.unlisten (listenToken);
+    PluginWindows::closeAll();
     // The Claude panel in the side slot uses the agents: it goes first.
     side.hold (nullptr);
     claude.reset();
@@ -372,6 +381,8 @@ void MainWindow::layout() {
         }
     }
     if (sheets) sheets->setBounds (0, 0, W, H);
+    if (splash) splash->setBounds (0, 0, W, H);
+    if (crashBar) crashBar->setBounds (std::round (x + cw / 2 - Extras::CrashBar::kWidth / 2), std::round (pictureH - Extras::CrashBar::kHeight - 14), Extras::CrashBar::kWidth, Extras::CrashBar::kHeight);
 }
 
 void MainWindow::styleTitleBar() {

@@ -130,7 +130,75 @@ void showInExplorer (const Path& p) {
 
 void openPath (const Path& p) { ShellExecuteW (nullptr, L"open", p.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
 
+namespace {
+// The text box, laid out in a dialog template built in memory (no resource file).
+struct Ask { std::wstring title, info, value, set; std::optional<std::string> result; };
+
+void putWords (std::vector<WORD>& t, const std::wstring& s) { for (wchar_t c : s) t.push_back ((WORD) c); t.push_back (0); }
+void align (std::vector<WORD>& t) { if (t.size() % 2) t.push_back (0); }
+void item (std::vector<WORD>& t, DWORD style, short x, short y, short cx, short cy, WORD id, WORD cls, const std::wstring& text) {
+    align (t);
+    DLGITEMTEMPLATE it { style | WS_CHILD | WS_VISIBLE, 0, x, y, cx, cy, id };
+    auto* p = (WORD*) &it;
+    t.insert (t.end(), p, p + sizeof (it) / sizeof (WORD));
+    t.push_back (0xFFFF); t.push_back (cls);
+    putWords (t, text);
+    t.push_back (0);
+}
+
+INT_PTR CALLBACK askProc (HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW (h, DWLP_USER, lp);
+        auto* a = (Ask*) lp;
+        SetWindowTextW (h, a->title.c_str());
+        HWND e = GetDlgItem (h, 100);
+        SendMessageW (e, EM_SETSEL, 0, -1);
+        SetFocus (e);
+        return FALSE;
+    }
+    if (msg == WM_COMMAND && (LOWORD (wp) == IDOK || LOWORD (wp) == IDCANCEL)) {
+        auto* a = (Ask*) GetWindowLongPtrW (h, DWLP_USER);
+        if (LOWORD (wp) == IDOK) {
+            HWND e = GetDlgItem (h, 100);
+            std::wstring w ((size_t) GetWindowTextLengthW (e) + 1, L'\0');
+            GetWindowTextW (e, w.data(), (int) w.size());
+            w.resize (wcslen (w.c_str()));
+            int n = WideCharToMultiByte (CP_UTF8, 0, w.c_str(), (int) w.size(), nullptr, 0, nullptr, nullptr);
+            std::string s ((size_t) n, '\0');
+            WideCharToMultiByte (CP_UTF8, 0, w.c_str(), (int) w.size(), s.data(), n, nullptr, nullptr);
+            a->result = s;
+        }
+        EndDialog (h, LOWORD (wp));
+        return TRUE;
+    }
+    return FALSE;
+}
+} // namespace
+
+std::optional<std::string> askText (const std::string& title, const std::string& info, const std::string& value, const std::string& setLabel) {
+    Ask a { wide (title), wide (info), wide (value), wide (setLabel), std::nullopt };
+    std::vector<WORD> t;
+    DLGTEMPLATE d { DS_MODALFRAME | DS_CENTER | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, 4, 0, 0, 220, 76 };
+    auto* p = (WORD*) &d;
+    t.insert (t.end(), p, p + sizeof (d) / sizeof (WORD));
+    t.push_back (0); t.push_back (0);   // no menu, the default class
+    putWords (t, a.title);
+    t.push_back (9); putWords (t, L"Segoe UI");
+    item (t, SS_LEFT, 8, 8, 204, 18, 101, 0x0082, a.info);
+    item (t, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 8, 30, 204, 13, 100, 0x0081, a.value);
+    item (t, BS_DEFPUSHBUTTON | WS_TABSTOP, 108, 54, 50, 14, IDOK, 0x0080, a.set);
+    item (t, BS_PUSHBUTTON | WS_TABSTOP, 162, 54, 50, 14, IDCANCEL, 0x0080, L"Cancel");
+    DialogBoxIndirectParamW (GetModuleHandleW (nullptr), (LPCDLGTEMPLATEW) t.data(), owner(), askProc, (LPARAM) &a);
+    return a.result;
+}
+
+bool askYesNo (const std::string& title, const std::string& text) {
+    return MessageBoxW (owner(), wide (text).c_str(), wide (title).c_str(), MB_YESNO | MB_ICONQUESTION) == IDYES;
+}
+
 #else
+std::optional<std::string> askText (const std::string&, const std::string&, const std::string&, const std::string&) { return std::nullopt; }
+bool askYesNo (const std::string&, const std::string&) { return false; }
 std::optional<Path> chooseFolder (const std::string&, const Path&) { return std::nullopt; }
 std::vector<Path> chooseFiles (const std::string&, const std::vector<FileKind>&, bool, const Path&) { return {}; }
 std::optional<Path> chooseSave (const std::string&, const std::string&, const Path&, const std::vector<FileKind>&) { return std::nullopt; }

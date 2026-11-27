@@ -168,6 +168,7 @@ private:
     double unit (double v) const;
     double valueAt (double u) const;
     void showBubble();
+    void typeValue();
     Range range;
     bool logScale = false, enabled = true, dragging = false;
     double value = 0;

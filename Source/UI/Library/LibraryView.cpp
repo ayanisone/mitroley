@@ -84,7 +84,7 @@ void LibraryModel::start() {
     if (started) return;
     started = true;
     // MOMOLAY_LIBRARY: a folder to use instead of the saved ones, for trying the browser on a folder of test sounds.
-    if (const char* test = std::getenv ("MOMOLAY_LIBRARY")) library.folders = { pathFrom (test) };
+    if (const auto test = envVar ("MOMOLAY_LIBRARY"); ! test.empty()) library.folders = { pathFrom (test) };
     else {
         for (auto& f : split (store.settings().string ("libraryFolders"), '\n')) if (! trim (f).empty()) library.folders.push_back (pathFrom (f));
         if (library.folders.empty()) library.folders = { Library::home() };
@@ -94,7 +94,7 @@ void LibraryModel::start() {
 }
 
 void LibraryModel::saveFolders() {
-    if (std::getenv ("MOMOLAY_LIBRARY")) return;
+    if (! envVar ("MOMOLAY_LIBRARY").empty()) return;
     std::string s;
     for (auto& f : library.folders) { if (! s.empty()) s += '\n'; s += utf8 (f); }
     store.settings().set ("libraryFolders", s);
@@ -338,10 +338,10 @@ public:
     visage::Point downAt;
 
     bool compact() const { return ! view.docked; }
-    float step() const { return compact() ? 26 : 44; }
-    float rowH() const { return compact() ? 25 : 40; }
-    float padX() const { return compact() ? 6 : 12; }
-    float padY() const { return compact() ? 4 : 10; }
+    float step() const { return compact() ? 26.0f : 44.0f; }
+    float rowH() const { return compact() ? 25.0f : 40.0f; }
+    float padX() const { return compact() ? 6.0f : 12.0f; }
+    float padY() const { return compact() ? 4.0f : 10.0f; }
     float fullHeight() const { return padY() * 2 + step() * (float) view.found.size(); }
 
     int indexAt (float y) const {
@@ -582,7 +582,7 @@ void LibraryView::layoutParts() {
         columnScroll.setBounds (0, top, colW, bodyH);
         column->setBounds (0, 0, colW, std::max (bodyH, column->contentHeight));
         columnScroll.setContentSize (colW, std::max (column->contentHeight, 1.0f));
-        const float barH = 30 + (like ? 20 : 0);
+        const float barH = 30.0f + (like ? 20.0f : 0.0f);
         listScroll.setBounds (colW + 1, top + barH, W - colW - 1, std::max (0.0f, bodyH - barH));
         list->setBounds (0, 0, W - colW - 1, std::max (list->fullHeight(), bodyH - barH));
         listScroll.setContentSize (W - colW - 1, list->fullHeight());
@@ -618,6 +618,11 @@ void LibraryView::draw (visage::Canvas& c) {
         const std::string keys = std::string ("\xe2\x86\x91 \xe2\x86\x93 move") + dot + "Space plays or stops" + dot + "Return places" + dot + "drag onto a track";
         drawText (c, keys, 11.5f, false, vc (Theme::tertiary()), W / 2, H - footer, W / 2 - 16, footer, visage::Font::kRight);
         // The search glass, and the Folders pill beside it (drawn here, over the column's top).
+        c.setColor (vc (Theme::raised()));
+        c.roundedRectangle (14, 14, cw - 28 - 92, 30, 15);
+        c.setColor (vc (Theme::tertiary()));
+        c.ring (24, 19.5f, 10, 1.5f);
+        c.segment (24 + 8.4f, 19.5f + 8.4f, 24 + 11.5f, 19.5f + 11.5f, 1.5f, true);
         const float fx = cw - 14 - 84;
         c.setColor (vc (Theme::raised()));
         c.roundedRectangle (fx, 14, 84, 30, 15);

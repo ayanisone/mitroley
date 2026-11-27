@@ -69,7 +69,20 @@ public:
         if (MixGraph::signature (p) != graph->builtFor()) {
             // Tracks, spaces, plug-ins or buses came or went: build a new graph beside the old one and swap it in.
             auto next = std::make_unique<MixGraph> (false);
-            next->build (p);
+            // Plug-ins carry over what was set in their windows since the last save; open editors let go of the
+            // old units first and move to the new ones below.
+            Project q = p;
+            if (! editors.empty()) {
+                auto carry = [this] (std::optional<std::vector<PluginSlot>>& slots) {
+                    if (! slots) return;
+                    for (auto& s : *slots)
+                        if (auto* u = unitFor (*graph, s.id)) if (auto st = u->state(); ! st.empty()) s.winState = st;
+                };
+                for (auto& t : q.tracks) carry (t.plugins);
+                if (q.groups) for (auto& gr : *q.groups) carry (gr.plugins);
+                for (auto& [slot, parent] : editors) if (auto* u = unitFor (*graph, slot)) u->closeEditor();
+            }
+            next->build (q);
             next->configureSpaces (p);
             next->configurePlugins (p);
             next->loadClips (p, resolve);
@@ -80,6 +93,13 @@ public:
                 std::swap (graph, next);
             }
             next.reset();   // the old graph, freed here
+            for (auto it = editors.begin(); it != editors.end();) {
+                int w = 0, h = 0;
+                auto* u = unitFor (*graph, it->first);
+                if (u && u->openEditor (it->second, w, h)) { ++it; continue; }
+                lost.push_back (it->first);
+                it = editors.erase (it);
+            }
         } else {
             graph->configureSpaces (p);
             graph->configurePlugins (p);
@@ -91,8 +111,27 @@ public:
         updateFilm();
         startDevice();
         applyNow();
+        auto gone = std::move (lost);
+        lost.clear();
         g.unlock();
         wake.notify_all();
+        if (editorLost) for (auto& slot : gone) editorLost (slot);
+    }
+
+    bool openPluginEditor (const Uuid& slot, void* parent, int& w, int& h) override {
+        std::lock_guard<std::mutex> g (mutex);
+        auto* u = unitFor (*graph, slot);
+        if (! u || ! u->openEditor (parent, w, h)) return false;
+        editors[slot] = parent;
+        return true;
+    }
+
+    void closePluginEditor (const Uuid& slot) override {
+        std::lock_guard<std::mutex> g (mutex);
+        auto it = editors.find (slot);
+        if (it == editors.end()) return;
+        if (auto* u = unitFor (*graph, slot)) u->closeEditor();
+        editors.erase (it);
     }
 
     void play (double from) override {
@@ -206,6 +245,16 @@ public:
     }
 
 private:
+    /// The unit loaded for a plug-in slot, on any track or bus. Holds `mutex` (the graph is not the audio thread's
+    /// to change; the units' editors are only touched here).
+    static Unit* unitFor (const MixGraph& gr, const Uuid& slot) {
+        for (auto& [owner, units] : gr.allUnits())
+            for (auto* u : units) if (u && u->slot == slot) return const_cast<Unit*> (u);
+        return nullptr;
+    }
+    std::map<Uuid, void*> editors;      // open plug-in editors: slot, native window
+    std::vector<Uuid> lost;
+
     /// Holds `mutex`. The loop range while looping is on (Player.loopRange).
     std::optional<Range> loopRange() const { return loop ? project.loopRange() : std::nullopt; }
 

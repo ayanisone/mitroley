@@ -16,6 +16,7 @@ class SheetLayer;
 class RoomWindow;
 class VersionSwitch;
 class ClaudeHost;
+namespace Extras { class Splash; class CrashBar; }
 
 /// The whole window (MainView.swift): the backdrop behind everything; the library browser down the left; the picture
 /// top centre with its tool strip and floating transport; the timeline under it; the dock (mixer or library) under
@@ -73,6 +74,8 @@ private:
     std::unique_ptr<SheetLayer> sheets;
     std::unique_ptr<VersionSwitch> versions;
     std::unique_ptr<RoomWindow> room;
+    std::unique_ptr<Extras::Splash> splash;
+    std::unique_ptr<Extras::CrashBar> crashBar;
     std::unique_ptr<ClaudeHost> claude;     // the agents, the control server and the side panel's Claude half
     TimelineView* timelinePart = nullptr;   // owned by the timeline slot
     MixerView* mixerPart = nullptr;         // owned by the dock, or by its window while popped out

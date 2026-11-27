@@ -87,7 +87,11 @@ void drawTracked (visage::Canvas& c, const std::string& text, float size, float 
 
 namespace Look {
     static Settings* prefs = nullptr;
-    void init (Store& s) { prefs = &s.settings(); }
+    void init (Store& s) {
+        prefs = &s.settings();
+        // How sliders are drawn (Settings > Sliders; Themes.swift Look.controls).
+        Theme::setControls (prefs->string ("controlLook", "gradient"));
+    }
     Settings* settings() { return prefs; }
     static void* native = nullptr;
     void setNativeWindow (void* w) { native = w; }

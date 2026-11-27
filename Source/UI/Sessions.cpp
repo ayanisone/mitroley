@@ -1,10 +1,17 @@
 #include "Sessions.h"
 #include "Platform.h"
+#include "Extras.h"
 #include "Media/Media.h"
 #include "Engine/Exporter.h"
 #include "UI/Timeline/TimelineEdits.h"
 #include <visage/ui.h>
 #include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace mt::Sessions {
 
@@ -140,8 +147,27 @@ bool rename (Store& s, const std::string& raw) {
         s.engine().stop();
         s.engine().audition ({});
         fs::rename (s.folder, target, ec);
-        if (ec) { s.say ("Could not rename: " + ec.message(), true); return false; }
-        if (! open (s, target)) return false;
+        if (ec) {
+            // Windows will not rename a folder while a file in it is open (the film being read for the picture, say):
+            // copy it whole to the new name, carry on there, then take the old one away once nothing holds it.
+            std::error_code copyError;
+            fs::copy (s.folder, target, fs::copy_options::recursive, copyError);
+            if (copyError) {
+                fs::remove_all (target, copyError);
+                s.say ("Could not rename: " + ec.message(), true);
+                return false;
+            }
+            const Path old = s.folder;
+            if (! open (s, target)) return false;
+            std::thread ([old] {
+                for (int i = 0; i < 20; ++i) {
+                    std::error_code e;
+                    fs::remove_all (old, e);
+                    if (! e && ! fs::exists (old, e)) return;
+                    std::this_thread::sleep_for (std::chrono::milliseconds (500));
+                }
+            }).detach();
+        } else if (! open (s, target)) return false;
     }
     s.mutate ([name] (Project& p) { p.name = name; }, false);
     s.save();
@@ -161,6 +187,87 @@ void openAsking (Store& s) {
 }
 
 void saveNow (Store& s) { if (s.save()) s.say ("Saved"); }
+void renameAsking (Store& s) {
+    if (s.folder.empty()) return;
+    auto name = Platform::askText ("Rename session", "This renames the session and its folder in Explorer.", s.project.name, "Rename");
+    if (name) rename (s, *name);
+}
+
+namespace {
+/// Zips with the tar.exe that ships with Windows 10 and later (-a picks the format from the .zip name).
+bool zipFolder (const Path& parent, const std::string& name, const Path& dest) {
+#ifdef _WIN32
+    std::wstring cmd = L"tar.exe -a -c -f \"" + dest.wstring() + L"\" -C \"" + parent.wstring() + L"\" \"" + pathFrom (name).wstring() + L"\"";
+    STARTUPINFOW si { sizeof (si) };
+    PROCESS_INFORMATION pi {};
+    if (! CreateProcessW (nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
+    WaitForSingleObject (pi.hProcess, 600000);
+    DWORD code = 1;
+    GetExitCodeProcess (pi.hProcess, &code);
+    CloseHandle (pi.hThread);
+    CloseHandle (pi.hProcess);
+    return code == 0;
+#else
+    (void) parent; (void) name; (void) dest;
+    return false;
+#endif
+}
+}
+
+std::string share (Store& s, const Path& dest) {
+    if (s.folder.empty()) return "Open a session first.";
+    s.save();
+    std::error_code ec;
+    const Path temp = fs::temp_directory_path (ec) / pathFrom ("share-" + newId());
+    const std::string name = tidy (s.project.name) + utf8 (s.folder.extension());
+    const Path copy = temp / pathFrom (name);
+    struct Tidy { Path p; ~Tidy() { std::error_code e; fs::remove_all (p, e); } } tidyUp { temp };
+    fs::create_directories (copy, ec);
+    if (ec) return "Could not pack the session: " + ec.message();
+    // Exports and the stills made for Claude are left out; they are remade on the other side.
+    for (auto& item : fs::directory_iterator (s.folder, ec)) {
+        const auto leaf = utf8 (item.path().filename());
+        if (leaf == "Exports" || leaf == "Frames") continue;
+        fs::copy (item.path(), copy / item.path().filename(), fs::copy_options::recursive, ec);
+        if (ec) return "Could not pack the session: " + ec.message();
+    }
+    fs::remove (dest, ec);
+    if (! zipFolder (temp, name, dest)) return "The session could not be zipped.";
+    return {};
+}
+
+void shareAsking (Store& s) {
+    if (s.folder.empty()) return;
+    s.save();
+    Path desktop;
+#ifdef _WIN32
+    wchar_t* up = nullptr;
+    size_t upLength = 0;
+    if (_wdupenv_s (&up, &upLength, L"USERPROFILE") == 0 && up) { desktop = Path (up) / "Desktop"; free (up); }
+#endif
+    auto url = Platform::chooseSave ("Share Session (the other person unzips it and double-clicks the session)", tidy (s.project.name) + ".momolay.zip", desktop,
+                                     { { "Zip archive", "*.zip" } });
+    if (! url) return;
+    Path dest = *url;
+    if (dest.extension() != ".zip") dest += ".zip";
+    s.busy = "Packing the session";
+    s.changed();
+    Store* st = &s;
+    std::thread ([st, dest] {
+        auto error = share (*st, dest);
+        visage::runOnEventThread ([st, error, dest] {
+            st->busy.clear();
+            if (! error.empty()) st->say (error, true);
+            else {
+                std::error_code ec;
+                const auto size = fs::file_size (dest, ec);
+                st->say ("Packed " + utf8 (dest.filename()) + ", " + fmt ("%.1f MB", (double) size / 1e6));
+                Platform::showInExplorer (dest);
+            }
+            st->changed();
+        });
+    }).detach();
+}
 
 void saveAsAsking (Store& s) {
     auto url = Platform::chooseSave ("Save Session As", s.project.name, folder (s));
@@ -176,6 +283,15 @@ void importAudioAsking (Store& s, const Uuid& track) {
     auto files = Platform::chooseFiles ("Choose sounds to bring in", Platform::audioKinds(), true);
     double t = s.playhead();
     for (auto& f : files) {
+        // A surround file can come in as one track per speaker, so each can be seen, heard and moved on its own.
+        const int channels = Extras::wavChannels (f);
+        if (channels > 2 && Extras::layout (channels, Extras::isADM (f))
+            && Platform::askYesNo (utf8 (f.filename()) + " has " + std::to_string (channels) + " channels",
+                                   "Split it into one track per speaker, each named (L, R, C, LFE, Lss\xe2\x80\xa6) and placed where that speaker is?\n\n"
+                                   "Yes: one track per speaker.  No: one clip, folded down to stereo.")) {
+            Extras::importSplit (s, f, t);
+            continue;
+        }
         auto id = tl::importAudio (s, f, track, t);
         if (! id) continue;
         if (auto l = s.project.locateClip (*id)) t += s.project.tracks[(size_t) l->first].clips[(size_t) l->second].duration;

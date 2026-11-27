@@ -19,7 +19,7 @@ struct Shared {
     std::optional<Marquee> marquee;
     std::optional<Uuid> dropTrack;   // a clip being dragged is over this track
     /// A sound file dragged in from outside: the track, the time and the length of what would land.
-    struct Drop { Uuid track; double at = 0, length = 0; };
+    struct Drop { Uuid track; double at = 0, length = 0; std::string name; };
     std::optional<Drop> fileDrop;
     /// Footfalls being tapped in with T, on one track (Store.taps on the Mac). The same marks the inspector's
     /// Footsteps section reads and places (edits::Hooks).
@@ -49,6 +49,15 @@ struct Shared {
 
 /// A gesture is free (no snapping) with Ctrl held, the Mac's Command.
 inline bool freeKey (const visage::MouseEvent& e) { return e.isCtrlDown(); }
+
+/// The Mac's .hint for a part of a view that draws its own controls: shows `now` in the hint box while the pointer
+/// is over it, clearing what this view showed before.
+inline void hoverHint (std::string& shown, const std::string& now) {
+    if (now == shown) return;
+    if (! shown.empty()) Hints::shared().clear (shown);
+    shown = now;
+    if (! now.empty()) Hints::shared().set (now);
+}
 
 /// The glass the pinned strips and the name column sit on (Themes.swift GlassCover): with a picture behind the window,
 /// whatever scrolls underneath is blurred out of recognition and tinted with the panel colour; without one it is the
@@ -125,6 +134,7 @@ private:
 
     Shared& sh;
     std::optional<Uuid> hoverClip;
+    std::string hint;
 
     // The gesture under way, decided on pointer down.
     enum class Mode { none, move, left, right, fadeIn, fadeOut, gain, tool, crossLeft, crossRight, crossSlide, key, marquee, lane };
@@ -181,6 +191,7 @@ private:
     std::string filmKey;
 
     enum class Drag { none, scrub, command, mark, edge, move, scene, sceneTap } drag = Drag::none;
+    std::string hint;
     double a = 0, b = 0;
     Uuid scene, nextScene;
     double sceneEnd = 0, sceneStart = 0, nextEnd = 0;
@@ -213,6 +224,7 @@ private:
     std::optional<float> dragX;
     float downX = 0;
     bool pressed = false, pillDown = false, overGrid = false, overCut = false;
+    std::string hint;
     int shown = -1;
 };
 
@@ -265,6 +277,7 @@ private:
     Slide slide;
     float slideX = 0, slideW = 0;
     std::optional<Uuid> hoverEdge;
+    std::string hint;
 };
 
 /// The thin glass scroll bars that float over the lanes (GlassScroller.swift): no track, a clear capsule with a lit

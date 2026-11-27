@@ -19,6 +19,12 @@ void showInExplorer (const Path&);
 /// Opens a folder (or a file with its own app).
 void openPath (const Path&);
 
+/// A small modal box owned by the main window (the Mac's NSAlert with a text field): a title, a line of help, the
+/// text to start from, Set and Cancel. The typed text, or nothing when cancelled.
+std::optional<std::string> askText (const std::string& title, const std::string& info, const std::string& value, const std::string& setLabel = "Set");
+/// A question with Yes and No, owned by the main window.
+bool askYesNo (const std::string& title, const std::string& text);
+
 /// The video and audio files the app takes (FoleyApp.swift videoTypes, audioTypes).
 const std::vector<FileKind>& videoKinds();
 const std::vector<FileKind>& audioKinds();

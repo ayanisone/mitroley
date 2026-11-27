@@ -111,6 +111,15 @@ public:
         for (auto* p : { &p1, &p2 }) { p->look = Plate::Look::cards; if (kind != Kind::master) add (*p); }
         add (fader);
         add (meterL);
+        // The Mac's hover hints (Mixer.swift).
+        if (kind == Kind::track) {
+            Hints::attach (room, "Room panner: place this track around and above the listener, as an object");
+            Hints::attach (p1, "Sidechain: dip this track while another one is heard");
+            Hints::attach (p2, "Output: straight to the master, or through a bus");
+        } else if (kind == Kind::bus) {
+            Hints::attach (p1, "One sound for everything on this bus. Tracks placed as objects in the room skip it.");
+            Hints::attach (p2, "Rename or remove this bus. Removing it sends its tracks to the master.");
+        }
     }
 
     const Track* track() const { return findTrack (store.project, id); }
