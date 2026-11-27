@@ -16,6 +16,8 @@ std::optional<Path> chooseSave (const std::string& title, const std::string& nam
 
 /// Opens Explorer with the file or folder selected.
 void showInExplorer (const Path&);
+/// Moves a file or folder to the Recycle Bin, never deleting it outright, with no dialog. False if it could not.
+bool recycle (const Path&);
 /// Opens a folder (or a file with its own app).
 void openPath (const Path&);
 

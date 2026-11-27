@@ -157,13 +157,27 @@ bool rename (Store& s, const std::string& raw) {
                 s.say ("Could not rename: " + ec.message(), true);
                 return false;
             }
+            // The old folder goes only once the copy is known to be whole: every file there, the same size.
             const Path old = s.folder;
+            bool whole = true;
+            for (auto it = fs::recursive_directory_iterator (old, copyError); whole && ! copyError && it != fs::recursive_directory_iterator(); it.increment (copyError)) {
+                if (! it->is_regular_file()) continue;
+                std::error_code e;
+                auto copied = target / fs::relative (it->path(), old, e);
+                whole = ! e && fs::exists (copied, e) && fs::file_size (copied, e) == it->file_size();
+            }
+            if (copyError || ! whole) {
+                std::error_code e;
+                fs::remove_all (target, e);
+                s.say ("Could not rename: the copy under the new name was not complete. Nothing was changed.", true);
+                return false;
+            }
             if (! open (s, target)) return false;
+            // To the Recycle Bin, never deleted outright, so the old copy can always be put back. Retried while
+            // something still holds a file in it; if it never lets go, the old folder simply stays where it was.
             std::thread ([old] {
                 for (int i = 0; i < 20; ++i) {
-                    std::error_code e;
-                    fs::remove_all (old, e);
-                    if (! e && ! fs::exists (old, e)) return;
+                    if (Platform::recycle (old)) return;
                     std::this_thread::sleep_for (std::chrono::milliseconds (500));
                 }
             }).detach();

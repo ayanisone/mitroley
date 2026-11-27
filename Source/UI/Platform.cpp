@@ -216,4 +216,18 @@ const std::vector<FileKind>& audioKinds() {
     return k;
 }
 
+
+bool recycle (const Path& p) {
+    std::error_code e;
+    if (! std::filesystem::exists (p, e)) return true;
+    // SHFileOperation needs a double-null-terminated list.
+    std::wstring from = std::filesystem::absolute (p, e).wstring();
+    from.push_back (L'\0');
+    SHFILEOPSTRUCTW op {};
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    return SHFileOperationW (&op) == 0 && ! op.fAnyOperationsAborted && ! std::filesystem::exists (p, e);
+}
+
 } // namespace mt::Platform
