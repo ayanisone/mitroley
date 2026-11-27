@@ -175,7 +175,7 @@ Json AgentState::mend (const Json& messages) {
             Json rest = Json::array();
             std::optional<std::string> plain;
             if (i < messages.size() && messages[i].value ("role", "") == "user") {
-                auto& next = messages[i]["content"];
+                const Json next = messages[i].contains ("content") ? messages[i]["content"] : Json();
                 if (next.is_array()) {
                     for (auto& b : next) {
                         if (isType (b, "tool_result") && b.contains ("tool_use_id") && b["tool_use_id"].is_string()) given[b["tool_use_id"]] = b;

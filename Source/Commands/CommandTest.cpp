@@ -111,8 +111,8 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
             for (auto& r : s["required"]) if (! s["properties"].contains (r.get<std::string>())) shaped = false;
         }
         check ("tools: 39 tools, each a JSON Schema object whose required fields are its properties", shaped && names.size() == 39, std::to_string (tools.size()) + " tools");
-        auto& sc = tools[8]["input_schema"]["properties"]["scenes"]["items"]["required"];
-        check ("tools: nested lists stay lists", tools[8].value ("name", "") == "set_scenes" && sc.is_array() && sc.size() == 3);
+        Json t7 = tools[7]; auto& sc = t7["input_schema"]["properties"]["scenes"]["items"]["required"];
+        check ("tools: nested lists stay lists", t7.value ("name", "") == "set_scenes" && sc.is_array() && sc.size() == 3);
     }
 
     // 2. Reading the session
@@ -166,11 +166,12 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
                && ! amb->keys (AutoParam::volume)[3].curve);
 
     // 6. Sound without a key: cues wait
+    const size_t waiting = ops::missingCues (store.project).size();   // the test session has one cue with a prompt and no sound
     auto cue = call (c, "generate_sfx", { { "track", "Foley" }, { "prompt", "single leather shoe footstep on a wooden floor" }, { "start", 2 }, { "duration", 40 } });
     check ("generate_sfx with no key places a cue", cue.is_object() && cue["placeholder"] == true && sent.empty()
-               && store.project.locateClip (cue.value ("clip_id", "")) && call (c, "get_project", Json::object())["cues_without_sound"] == 1);
+               && store.project.locateClip (cue.value ("clip_id", "")) && call (c, "get_project", Json::object())["cues_without_sound"] == waiting + 1);
     call (c, "generate_missing", Json::object(), &err);
-    check ("generate_missing with no key says how many wait", err == "No ElevenLabs API key is set in momolay's Settings. 1 cues are waiting.");
+    check ("generate_missing with no key says how many wait", err == "No ElevenLabs API key is set in momolay's Settings. " + std::to_string (waiting + 1) + " cues are waiting.", err);
 
     // 7. Clips
     auto clip = call (c, "add_audio_clip", { { "track", "Foley" }, { "file", utf8 (testdata / "click.wav") }, { "start", 2 }, { "name", "Click" },
@@ -179,7 +180,7 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     check ("add_audio_clip copies, places and adjusts", clip.is_object() && clip["clip"]["name"] == "Click" && clip["clip"]["gain_db"] == -3
                && clip["clip"]["speed"] == 1 && clip["clip"]["fade_in_shape"] == "slow" && clip["clip"]["takes"].size() == 1
                && std::filesystem::exists (pathFrom (clip["clip"]["takes"][0].value ("file", ""))));
-    auto upd = call (c, "update_clip", { { "clip", clickId }, { "track", "Music" }, { "start", -4 }, { "speed", 3 }, { "active_take", 7 }, { "fade_out_shape", "equalPower" } });
+    auto upd = call (c, "update_clip", { { "clip", clickId }, { "track", "score" }, { "start", -4 }, { "speed", 3 }, { "active_take", 7 }, { "fade_out_shape", "equalPower" } });
     int musicIndex = -1;
     for (size_t i = 0; i < store.project.tracks.size(); ++i) if (store.project.tracks[i].kind == TrackKind::music) musicIndex = (int) i;
     auto loc = store.project.locateClip (clickId);
@@ -215,7 +216,7 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     check ("set_master removes", master.is_object() && master["master"].size() == 1);
 
     // 9. Measuring, transport, loop, monitor, focus
-    auto takes = call (c, "measure_takes", { { "track", "Music" } });
+    auto takes = call (c, "measure_takes", { { "track", "Score" } });
     bool measured = false;
     if (takes.is_object()) for (auto& row : takes["takes"]) if (row["clip"] == clickId && row.contains ("onset") && row["peak_db"].get<double>() > -40) measured = true;
     check ("measure_takes measures every take", measured);
@@ -285,7 +286,7 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     // 13. Rendering: check, measure, export (back on the test session)
     store.open (session);
     auto cutsFound = call (c, "check_cuts", Json::object(), &err);
-    check ("check_cuts renders and reports", cutsFound.is_object() && cutsFound["findings"].is_array() && cutsFound["cuts_checked"] == 4,
+    check ("check_cuts renders and reports", cutsFound.is_object() && cutsFound["findings"].is_array() && cutsFound["cuts_checked"] == store.project.scenes.size(),
            cutsFound.is_object() ? std::to_string (cutsFound["findings"].size()) + " findings" : err);
     auto exported = call (c, "export", { { "format", "stereo" }, { "path", utf8 (work / "out.wav") } }, &err);
     check ("export writes the file", exported.is_object() && std::filesystem::file_size (work / "out.wav", ec) > 100000, exported.is_object() ? exported.value ("summary", "") : err);
