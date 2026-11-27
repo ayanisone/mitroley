@@ -1,4 +1,5 @@
 #include "PicturePane.h"
+#include "UI/Sheets/Versions.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -302,6 +303,8 @@ void PicturePane::loadVideo (const Path& file) {
         p.fps = info->fps;
         p.duration = info->duration;
     });
+    // Its shots become the first scenes (Store.importVideo).
+    Versions::findShots (store);
 }
 
 void PicturePane::chooseVideo() {

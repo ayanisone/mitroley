@@ -39,7 +39,7 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Themes.swift | 221 | Source/UI/Theme.*, UI/Look (Pictures, ThemePicker, HintBox, Glass) | done (backdrop pictures built into the exe, own picture per theme in %APPDATA%\momolay\Backdrops) |
 | DesignSystem.swift | 473 | Source/UI/Theme.*, UI/Look (Look, Controls, Glass, Icons) | partial: buttons, chips, segmented pill, slider, knob, glass, hints done; TimeEntry, LengthChoice, QuietField/Editor and "Type a Value" not yet |
 | MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine (MixGraph, LiveEngine on miniaudio), Source/DSP/AudioCache | done (no node rebind on cut switch: the graph is rebuilt) |
-| Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | done (ducking and carving wired to the mixer; the cut check has no interface yet) |
+| Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | done (ducking and carving wired to the mixer; the cut check sheet is UI/Sheets/CutCheckSheet, Ctrl+Alt+K) |
 | Exporter.swift | 563 | Source/Engine/Exporter, Mux (FFmpeg) | done |
 | Plugins.swift, SoundPresets.swift | 428 | Source/Engine/Plugins, Vst3Host | done (no plug-in windows yet) |
 | SelfTest.swift | 568 | Source/SelfTest.cpp | done: every check, plus movie export and the live device |
@@ -47,13 +47,13 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Flag.swift, GlassScroller.swift, MainView.swift | 1053 | Source/UI/Look (Backdrop, Scroller, PicturePane, Transport, ToolStrip, Dock), MainWindow | done, except the voice agent strip, crash bar, splash and the cues-to-generate button |
 | TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline (mounted in the window) | partial: drawing, editing, scrolling, zoom done; hints, library drops, stems and download menus to come |
 | Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | done: console, cards, cables, panels, master panel on the live loudness meter; mounted in the dock |
-| Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | | not started |
-| RoomView.swift | 679 | | not started |
+| Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | Settings and Export sheets in Source/UI/Sheets (keys in %APPDATA%\momolay\keys.json under DPAPI) | partial: Settings (no voice helper section, no ElevenLabs key check), Export; inspector not started |
+| RoomView.swift | 679 | Source/UI/Sheets/RoomWindow (own window, Ctrl+R or the cube in the toolbar) | done: room drawn on the canvas with its own perspective camera (no SceneKit); strip columns and meter height are not draggable yet |
 | Commands.swift, Tools/MCP (`foley-mcp`), ControlServer.swift | 1174 | | not started |
 | ClaudeAgent.swift, VoiceAgent.swift, VoiceControl.swift, Dictation.swift | 1373 | | not started |
 | Services.swift (ElevenLabs, Anthropic), Voice.swift, Dubbing.swift | 881 | | not started |
-| Conform.swift (revised cut), VideoAnalysis.swift | 467 | | not started |
+| Conform.swift (revised cut), VideoAnalysis.swift | 467 | Source/DSP/Conform, VideoAnalysis, ConformTool (--cuts, --conform); UI/Sheets/Versions (Ctrl+Shift+I, A/B/C switch by the transport) | done: cuts, conform and the cut chain; frame grabs, strips and the filmstrip helpers belong to the Claude tools |
 | Sessions.swift, Store+More.swift | 745 | | partial (open/save) |
 | FoleyApp.swift (menus, commands, launch) | 415 | Source/Main.cpp | partial |
 | License.swift | 40 | Source/Engine/License (Ed25519 check, no secret key) | checker kept, no gate (per handover) |
-| ZoomPreview.swift | 275 | | not started |
+| ZoomPreview.swift | 275 | | not needed: the timeline already draws in one pass on the canvas, so a pinch never lays out views |

@@ -12,6 +12,9 @@ namespace mt {
 class PopOutWindow;
 class TimelineView;
 class MixerView;
+class SheetLayer;
+class RoomWindow;
+class VersionSwitch;
 
 /// The whole window (MainView.swift): the backdrop behind everything; the library browser down the left; the picture
 /// top centre with its tool strip and floating transport; the timeline under it; the dock (mixer or library) under
@@ -37,6 +40,9 @@ public:
     Backdrop& backdrop() { return flag; }
     TimelineView* timelineView() const { return timelinePart; }
     MixerView* mixerView() const { return mixerPart; }
+    /// Opens the Room window (Ctrl+R), or brings it to the front.
+    void openRoom();
+    SheetLayer* sheetLayer() const { return sheets.get(); }
 
     Store& store;
 
@@ -63,6 +69,9 @@ private:
     HintBox hints;
     ValueBubble bubble;
     std::unique_ptr<PopOutWindow> dockWindow, pictureWindow;
+    std::unique_ptr<SheetLayer> sheets;
+    std::unique_ptr<VersionSwitch> versions;
+    std::unique_ptr<RoomWindow> room;
     TimelineView* timelinePart = nullptr;   // owned by the timeline slot
     MixerView* mixerPart = nullptr;         // owned by the dock, or by its window while popped out
     std::string theme, title;
