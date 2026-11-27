@@ -12,6 +12,7 @@ namespace mt {
 class PopOutWindow;
 class TimelineView;
 class MixerView;
+class ClaudeHost;
 
 /// The whole window (MainView.swift): the backdrop behind everything; the library browser down the left; the picture
 /// top centre with its tool strip and floating transport; the timeline under it; the dock (mixer or library) under
@@ -29,7 +30,7 @@ public:
     void setDock (std::unique_ptr<visage::Frame>);          // the mixer, docked under the timeline
     void setDockLibrary (std::unique_ptr<visage::Frame>);   // the library when it is docked there instead
     void setBrowser (std::unique_ptr<visage::Frame>);       // the library down the left side
-    void setSide (std::unique_ptr<visage::Frame>);          // the inspector or Claude panel down the right
+    void setSide (std::unique_ptr<visage::Frame>);          // the inspector down the right (the Claude panel takes its place on Ctrl+K)
     void setPicture (std::unique_ptr<visage::Frame>);       // replaces the film view; tools and transport stay
 
     PicturePane& picturePane() { return picture; }
@@ -63,6 +64,7 @@ private:
     HintBox hints;
     ValueBubble bubble;
     std::unique_ptr<PopOutWindow> dockWindow, pictureWindow;
+    std::unique_ptr<ClaudeHost> claude;     // the agents, the control server and the side panel's Claude half
     TimelineView* timelinePart = nullptr;   // owned by the timeline slot
     MixerView* mixerPart = nullptr;         // owned by the dock, or by its window while popped out
     std::string theme, title;
