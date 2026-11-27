@@ -35,18 +35,18 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | --- | ---: | --- | --- |
 | Model.swift | 747 | Source/Model/Model.h, Model.cpp, ModelJSON.cpp | done |
 | Effects.swift (rack types) | 139 | Model | done (UI part with the master panel) |
-| Store.swift | 948 | Source/Store.* | partial: state, undo, open/save; editing commands follow each view |
+| Store.swift | 948 | Source/Store.*, UI/Wiring.cpp | partial: state, undo, open/save with plug-in states captured, loop and film-only; editing commands live with each view |
 | Themes.swift | 221 | Source/UI/Theme.*, UI/Look (Pictures, ThemePicker, HintBox, Glass) | done (backdrop pictures built into the exe, own picture per theme in %APPDATA%\momolay\Backdrops) |
 | DesignSystem.swift | 473 | Source/UI/Theme.*, UI/Look (Look, Controls, Glass, Icons) | partial: buttons, chips, segmented pill, slider, knob, glass, hints done; TimeEntry, LengthChoice, QuietField/Editor and "Type a Value" not yet |
 | MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine (MixGraph, LiveEngine on miniaudio), Source/DSP/AudioCache | done (no node rebind on cut switch: the graph is rebuilt) |
-| Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | done (the Store glue around ducking, carving and the cut check is not) |
+| Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | done (ducking and carving wired to the mixer; the cut check has no interface yet) |
 | Exporter.swift | 563 | Source/Engine/Exporter, Mux (FFmpeg) | done |
 | Plugins.swift, SoundPresets.swift | 428 | Source/Engine/Plugins, Vst3Host | done (no plug-in windows yet) |
 | SelfTest.swift | 568 | Source/SelfTest.cpp | done: every check, plus movie export and the live device |
 | Library.swift | 847 | measuring, search and index in Source/DSP/Library; browser UI not started | partial |
 | Flag.swift, GlassScroller.swift, MainView.swift | 1053 | Source/UI/Look (Backdrop, Scroller, PicturePane, Transport, ToolStrip, Dock), MainWindow | done, except the voice agent strip, crash bar, splash and the cues-to-generate button |
-| TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline | partial: drawing, editing, scrolling, zoom done; hints, library drops, stems and download menus to come |
-| Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | in progress |
+| TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline (mounted in the window) | partial: drawing, editing, scrolling, zoom done; hints, library drops, stems and download menus to come |
+| Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | done: console, cards, cables, panels, master panel on the live loudness meter; mounted in the dock |
 | Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | | not started |
 | RoomView.swift | 679 | | not started |
 | Commands.swift, Tools/MCP (`foley-mcp`), ControlServer.swift | 1174 | | not started |
