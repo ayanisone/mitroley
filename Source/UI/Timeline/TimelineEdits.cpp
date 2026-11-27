@@ -7,54 +7,20 @@ namespace mt::tl {
 
 // MARK: - Tools
 
-namespace {
-// The shared Store's Tool list is not the Mac's yet (it has blade and draw, and no solo or gain). These read and set
-// whichever list it has, so the timeline keeps working when it changes to the Mac's.
-template <typename T> ToolKind mapTool (T t) {
-    if constexpr (requires { T::scissors; }) if (t == T::scissors) return ToolKind::scissors;
-    if constexpr (requires { T::blade; }) if (t == T::blade) return ToolKind::scissors;
-    if constexpr (requires { T::mute; }) if (t == T::mute) return ToolKind::mute;
-    if constexpr (requires { T::solo; }) if (t == T::solo) return ToolKind::solo;
-    if constexpr (requires { T::marquee; }) if (t == T::marquee) return ToolKind::marquee;
-    if constexpr (requires { T::gain; }) if (t == T::gain) return ToolKind::gain;
-    if constexpr (requires { T::fade; }) if (t == T::fade) return ToolKind::fade;
-    return ToolKind::pointer;
-}
-template <typename T> bool pickTool (T& tool, ToolKind k) {
-    switch (k) {
-        case ToolKind::pointer: tool = T::pointer; return true;
-        case ToolKind::scissors:
-            if constexpr (requires { T::scissors; }) { tool = T::scissors; return true; }
-            else if constexpr (requires { T::blade; }) { tool = T::blade; return true; }
-            else return false;
-        case ToolKind::mute: if constexpr (requires { T::mute; }) { tool = T::mute; return true; } else return false;
-        case ToolKind::solo: if constexpr (requires { T::solo; }) { tool = T::solo; return true; } else return false;
-        case ToolKind::marquee: if constexpr (requires { T::marquee; }) { tool = T::marquee; return true; } else return false;
-        case ToolKind::gain: if constexpr (requires { T::gain; }) { tool = T::gain; return true; } else return false;
-        case ToolKind::fade: if constexpr (requires { T::fade; }) { tool = T::fade; return true; } else return false;
-    }
-    return false;
-}
-}
-
-ToolKind currentTool (const Store& s) { return mapTool (s.tool); }
-
-bool setTool (Store& s, ToolKind k) {
-    auto before = s.tool;
-    if (! pickTool (s.tool, k)) return false;
-    if (s.tool != before) s.changed();
+bool setTool (Store& s, Tool t) {
+    if (s.tool != t) { s.tool = t; s.changed(); }
     return true;
 }
 
 bool setToolByKey (Store& s, char key) {
     switch (key) {
-        case 'v': return setTool (s, ToolKind::pointer);
-        case 'c': return setTool (s, ToolKind::scissors);
-        case 'm': return setTool (s, ToolKind::mute);
-        case 's': return setTool (s, ToolKind::solo);
-        case 'r': return setTool (s, ToolKind::marquee);
-        case 'g': return setTool (s, ToolKind::gain);
-        case 'f': return setTool (s, ToolKind::fade);
+        case 'v': return setTool (s, Tool::pointer);
+        case 'c': return setTool (s, Tool::scissors);
+        case 'm': return setTool (s, Tool::mute);
+        case 's': return setTool (s, Tool::solo);
+        case 'r': return setTool (s, Tool::marquee);
+        case 'g': return setTool (s, Tool::gain);
+        case 'f': return setTool (s, Tool::fade);
         default: return false;
     }
 }
@@ -187,16 +153,14 @@ void deleteScene (Store& s, const Uuid& id) {
 
 // MARK: - Loop
 
-bool& looping() { static bool on = false; return on; }
-
 void setLoop (Store& s, double start, double end) {
     s.live ([=] (Project& p) { p.loopStart = std::max (0.0, start); p.loopEnd = std::min (p.duration, end); });
-    if (end - start > 0.05) looping() = true;
+    if (end - start > 0.05) s.setLoop (true);
 }
 void clearLoop (Store& s) {
     s.live ([] (Project& p) { p.loopStart.reset(); p.loopEnd.reset(); });
     s.commit();
-    looping() = false;
+    s.setLoop (false);
 }
 void loopSelection (Store& s) {
     const auto& p = s.project;

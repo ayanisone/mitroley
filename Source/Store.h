@@ -21,7 +21,8 @@ struct Selection {
 enum class EditMode { slip, snap, grid };
 enum class GridUnit { frame, frames5, tenth, quarter, half, second, beat };
 std::string title (GridUnit);
-enum class Tool { pointer, blade, marquee, fade, mute, draw };
+/// The editing tools (Tools.swift), in the Mac's order.
+enum class Tool { pointer, scissors, mute, solo, marquee, gain, fade };
 
 struct Toast { std::string text; bool isError = false; double at = 0; };
 
@@ -54,6 +55,11 @@ public:
     std::string theme = "ember";
     bool pictureOut = false;
     std::optional<double> loopPending;
+    /// Playback loops at the loop range (or the whole film); only the film's own sound is heard (Player.loop, .filmOnly).
+    /// Change them with setLoop / setFilmOnly, which tell the engine.
+    bool loop = false, filmOnly = false;
+    void setLoop (bool);
+    void setFilmOnly (bool);
 
     // Undo
     bool canUndo() const { return ! undoStack.empty(); }
@@ -72,7 +78,9 @@ public:
 
     // Sessions
     bool open (const Path& sessionFolder);
+    /// Writes project.json, after taking the plug-ins' current settings into the project (capturePluginStates).
     bool save();
+    void capturePluginStates();
     void newSession (const Path& sessionFolder);
     Path urlFor (const Take&) const;
 

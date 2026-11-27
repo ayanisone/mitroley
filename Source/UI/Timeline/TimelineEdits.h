@@ -16,12 +16,9 @@ constexpr float groupH = 34, masterH = 46, laneH = Metrics::lane, tailH = 44, ad
 
 // MARK: - Tools (Tools.swift)
 
-/// The Mac's tools. The shared Store has its own list; currentTool reads it into this one (its blade is the scissors).
-enum class ToolKind { pointer, scissors, mute, solo, marquee, gain, fade };
-ToolKind currentTool (const Store&);
-/// Picks a tool by its key (v c m s r g f). False if the key names no tool, or the Store has no such tool yet.
+/// Picks a tool (Store::tool, the Mac's list) by its key (v c m s r g f). False if the key names no tool.
 bool setToolByKey (Store&, char key);
-bool setTool (Store&, ToolKind);
+bool setTool (Store&, Tool);
 
 /// A stretch of one track picked out with the marquee tool.
 struct Marquee { Uuid track; double start = 0, end = 0; };
@@ -60,8 +57,6 @@ std::optional<Uuid> selectedTrack (const Store&);
 
 void splitScene (Store&, double t);
 void deleteScene (Store&, const Uuid&);
-/// Whether playback loops. The engine has no loop switch yet, so the timeline keeps it (Player.loop on the Mac).
-bool& looping();
 void setLoop (Store&, double start, double end);   // live: call commit() when the gesture ends
 void clearLoop (Store&);
 void loopSelection (Store&);

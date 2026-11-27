@@ -264,7 +264,7 @@ void Lanes::drawClip (visage::Canvas& c, const Track& t, const Clip& cl, float x
         }
     }
     if (muted) Icon::draw (c, Icon::speakerSlash, x + w - 13, y + 4, 9, white (0.9f));
-    else if (currentTool (s) == ToolKind::gain && sel && (std::abs (cl.gain) > 0.01 || (origin && origin->id == cl.id))) {
+    else if (s.tool == Tool::gain && sel && (std::abs (cl.gain) > 0.01 || (origin && origin->id == cl.id))) {
         auto g = fmt ("%+.1f dB", cl.gain);
         float tw = textWidth (g, 9.5f, true) + 10;
         c.setColor (black (0.55f));
@@ -472,7 +472,7 @@ void Lanes::updateCursor (visage::Point p) {
     auto cursor = visage::MouseCursor::Arrow;
     if (h.kind == Hit::Kind::clip) {
         hover = h.clip;
-        if (auto l = sh.project().locateClip (h.clip); l && currentTool (sh.store) == ToolKind::pointer) {
+        if (auto l = sh.project().locateClip (h.clip); l && sh.store.tool == Tool::pointer) {
             auto& cl = sh.project().tracks[(size_t) l->first].clips[(size_t) l->second];
             float x = p.x - h.x, y = p.y - h.y;
             if (fadeHandleAt (cl, sh.pps, h.w, x, y)) cursor = visage::MouseCursor::Pointing;
@@ -510,7 +510,7 @@ void Lanes::mouseDown (const visage::MouseEvent& e) {
     if (! h.row) return;
     gTrack = h.row->id;
     laneTop = yOf (h.row->y);
-    const auto tool = currentTool (s);
+    const auto tool = s.tool;
 
     switch (h.kind) {
         case Hit::Kind::clip: {
@@ -521,17 +521,17 @@ void Lanes::mouseDown (const visage::MouseEvent& e) {
             gClip = h.clip;
             select (s, Selection::of (Selection::Kind::clip, h.clip));
             float x = e.position.x - h.x, y = e.position.y - h.y, w = h.w;
-            if (freeKey (e) || tool == ToolKind::scissors) cut = origin->start + x / sh.pps;
+            if (freeKey (e) || tool == Tool::scissors) cut = origin->start + x / sh.pps;
             switch (tool) {
-                case ToolKind::pointer:
+                case Tool::pointer:
                     if (auto f = fadeHandleAt (*origin, sh.pps, w, x, y)) mode = *f ? Mode::fadeIn : Mode::fadeOut;
                     else if (x < 7) mode = Mode::left;
                     else if (x > w - 7) mode = Mode::right;
                     else mode = Mode::move;
                     break;
-                case ToolKind::gain: mode = Mode::gain; break;
-                case ToolKind::fade: mode = x < w / 2 ? Mode::fadeIn : Mode::fadeOut; break;
-                case ToolKind::marquee: mode = Mode::marquee; break;
+                case Tool::gain: mode = Mode::gain; break;
+                case Tool::fade: mode = x < w / 2 ? Mode::fadeIn : Mode::fadeOut; break;
+                case Tool::marquee: mode = Mode::marquee; break;
                 default: mode = Mode::tool; break;
             }
             return;
@@ -568,7 +568,7 @@ void Lanes::mouseDown (const visage::MouseEvent& e) {
         }
         case Hit::Kind::track:
             if (menuDown) return;
-            mode = tool == ToolKind::marquee ? Mode::marquee : Mode::lane;
+            mode = tool == Tool::marquee ? Mode::marquee : Mode::lane;
             return;
         case Hit::Kind::group:
             if (menuDown) return;
@@ -640,7 +640,7 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
         s.live ([=] (Project& p) { if (auto l = p.locateClip (id)) p.tracks[(size_t) l->first].clips[(size_t) l->second].gain = db; });
         return;
     }
-    if (currentTool (s) == ToolKind::fade) {
+    if (s.tool == Tool::fade) {
         // The fade ends (or begins) where the pointer is.
         double at = timeAt (e.position.x);
         const bool fin = mode == Mode::fadeIn;
@@ -695,7 +695,7 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
 
 void Lanes::mouseUp (const visage::MouseEvent& e) {
     auto& s = sh.store;
-    const auto tool = currentTool (s);
+    const auto tool = s.tool;
     const float dx = e.position.x - down.x, dy = e.position.y - down.y;
     const auto m = mode;
     mode = Mode::none;
@@ -707,8 +707,8 @@ void Lanes::mouseUp (const visage::MouseEvent& e) {
             redraw();
             break;
         case Mode::lane:
-            if (tool == ToolKind::mute) toggleTrack (s, gTrack, false);
-            else if (tool == ToolKind::solo) toggleTrack (s, gTrack, true);
+            if (tool == Tool::mute) toggleTrack (s, gTrack, false);
+            else if (tool == Tool::solo) toggleTrack (s, gTrack, true);
             else if (std::abs (dx) < 4 && std::abs (dy) < 4) {
                 select (s, Selection::of (Selection::Kind::track, gTrack));
                 s.seek (std::max (0.0, timeAt (e.position.x)));
@@ -726,8 +726,8 @@ void Lanes::mouseUp (const visage::MouseEvent& e) {
             // Ctrl-click (or the scissors) without dragging cuts the clip right there.
             if (cut && ! moved) splitClip (s, gClip, *cut);
             if (! moved) {
-                if (tool == ToolKind::mute) toggleClipMute (s, gClip);
-                if (tool == ToolKind::solo) toggleTrack (s, gTrack, true);
+                if (tool == Tool::mute) toggleClipMute (s, gClip);
+                if (tool == Tool::solo) toggleTrack (s, gTrack, true);
             }
             // Dropped on another track: the clip moves there.
             if (m == Mode::move && moved && sh.dropTrack && *sh.dropTrack != gTrack) {

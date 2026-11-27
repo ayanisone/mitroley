@@ -5,11 +5,12 @@ namespace mt {
 const std::vector<ToolStrip::Item>& ToolStrip::items() {
     static const std::vector<Item> v {
         { Tool::pointer, Icon::pointer, "Pointer", "Pointer (V): select, move and trim clips.", 'v' },
-        { Tool::blade, Icon::scissors, "Scissors", "Scissors (C): click a clip to cut it there.", 'c' },
+        { Tool::scissors, Icon::scissors, "Scissors", "Scissors (C): click a clip to cut it there.", 'c' },
         { Tool::mute, Icon::speakerSlash, "Mute", "Mute (M): click a clip to silence it or bring it back. Click an empty part of a track to mute the track.", 'm' },
+        { Tool::solo, Icon::headphones, "Solo", "Solo (S): click a clip or a track to hear that track alone. Click again to let the rest back in.", 's' },
         { Tool::marquee, Icon::marquee, "Marquee", "Marquee (R): drag across a track to select a stretch of time. Delete removes it; Esc lets go.", 'r' },
+        { Tool::gain, Icon::gain, "Gain", "Gain (G): drag a clip up or down to make it louder or quieter.", 'g' },
         { Tool::fade, Icon::fade, "Fade", "Fade (F): drag in the first half of a clip to set its fade in, in the second half for its fade out.", 'f' },
-        { Tool::draw, Icon::pencil, "Pencil", "Pencil (P): draw a line on an automation lane.", 'p' },
     };
     return v;
 }
