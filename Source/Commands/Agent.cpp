@@ -131,6 +131,10 @@ void AgentState::add (AgentEntry e) {
 void AgentState::stop() {
     ++turn;
     busy = false;
+    // As the Mac cancels its task: the request waiting on Anthropic is closed now, not when it answers.
+    std::shared_ptr<net::Cancel> c;
+    { std::lock_guard g (lock); c = inflight; }
+    if (c) c->cancel();
     owner.changed();
 }
 
@@ -321,8 +325,12 @@ net::Request AgentState::request (const std::string& key) const {
 
 Json AgentState::post (const std::string& key) {
     auto req = request (key);
+    req.cancel = std::make_shared<net::Cancel>();
+    { std::lock_guard g (lock); inflight = req.cancel; }
+    struct Done { AgentState& a; ~Done() { std::lock_guard g (a.lock); a.inflight.reset(); } } done { *this };
     std::string lastError = "Claude did not answer.";
     for (int attempt = 0; attempt < 3; ++attempt) {
+        if (req.cancel->cancelled()) throw ServiceError ("Stopped.");
         auto res = net::send (req);
         if (res.status == 0) throw ServiceError (res.error.empty() ? lastError : res.error);
         auto obj = res.json();
@@ -333,7 +341,7 @@ Json AgentState::post (const std::string& key) {
         if (res.status == 401) throw ServiceError ("Anthropic did not accept the API key. Check it in Settings.");
         if (res.status == 429 || (res.status >= 500 && res.status <= 599)) {
             lastError = res.status == 429 ? "Claude is rate limited right now. Try again in a minute." : "Anthropic had a server problem (" + std::to_string (res.status) + "). Try again.";
-            std::this_thread::sleep_for (std::chrono::seconds (2 + attempt * 4));
+            for (int w = 0; w < (2 + attempt * 4) * 10 && ! req.cancel->cancelled(); ++w) std::this_thread::sleep_for (std::chrono::milliseconds (100));
             continue;
         }
         throw ServiceError ("Claude request failed: " + message);

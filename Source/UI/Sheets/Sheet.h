@@ -60,11 +60,13 @@ class SheetLayer : public visage::Frame {
 public:
     explicit SheetLayer (Store&);
     ~SheetLayer() override;
-    /// "settings", "export", "cutcheck". Opening one puts the current one away.
+    /// "settings", "export", "cutcheck", "dub". Opening one puts the current one away.
     void open (const std::string& which);
     void close();
     bool isOpen() const { return sheet != nullptr; }
     std::string current() const { return which; }
+    /// The window's layer, for menus that open a sheet by name (File > Dub Into Other Languages).
+    static inline SheetLayer* shown = nullptr;
 
     void draw (visage::Canvas&) override;
     void resized() override;

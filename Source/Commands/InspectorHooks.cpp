@@ -1,7 +1,7 @@
 // The inspector's hooks (StoreEdits.h edits::Hooks) on the command layer's operations (Session.h), the room part's
 // revised cut (Versions) and the library part's film-sound import (Sessions). The slow ones run on a worker thread,
 // as the commands do, and report failures in the toast. Hooks with no Windows implementation stay unset, so the
-// inspector says they are not ready yet: recompose, clipStems, fillAmbience.
+// inspector says they are not ready yet (none now).
 #include "InspectorHooks.h"
 #include "Session.h"
 #include "Agent.h"
@@ -13,6 +13,9 @@
 #include "UI/Sheets/Versions.h"
 #include <visage/windowing.h>
 #include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace mt {
 
@@ -31,6 +34,21 @@ void work (Store& s, std::function<void()> f) {
             visage::runOnEventThread ([st, why] { st->busy.clear(); st->say (why, true); st->changed(); });
         }
     }).detach();
+}
+
+/// The Mac's NSAlert with a default button and Cancel: true when the user goes ahead.
+bool confirm (const std::string& message, const std::string& detail) {
+#ifdef _WIN32
+    auto wide = [] (const std::string& s) {
+        std::wstring w ((size_t) MultiByteToWideChar (CP_UTF8, 0, s.data(), (int) s.size(), nullptr, 0), L'\0');
+        MultiByteToWideChar (CP_UTF8, 0, s.data(), (int) s.size(), w.data(), (int) w.size());
+        return w;
+    };
+    return MessageBoxW (GetActiveWindow(), wide (message + "\n\n" + detail).c_str(), L"momolay", MB_OKCANCEL | MB_ICONQUESTION) == IDOK;
+#else
+    (void) message; (void) detail;
+    return true;
+#endif
 }
 
 bool needKey (Store& s) {
@@ -74,6 +92,21 @@ void connectInspectorHooks (Agents& agents) {
         if (v.name.empty()) v.name = "Voice";
         work (s, [&s, line, v, track, start] { ops::speak (s, line, v, track, start, 1, std::nullopt, 1); });
         return {};
+    };
+    H::recompose = [] (Store& s, const Uuid& clip, std::optional<double> length) {
+        if (! needKey (s)) return;
+        work (s, [&s, clip, length] { ops::recompose (s, clip, length); });
+    };
+    H::clipStems = [] (Store& s, const Uuid& clip) {
+        if (! needKey (s)) return;
+        if (! confirm ("Split this sound into stems?",
+                       "ElevenLabs separates it into voice, drums, bass, guitar, piano and other, each on its own track. This uses credits and takes a minute or two. "
+                       "It is made for music: sound effects mostly end up in \"other\".")) return;
+        work (s, [&s, clip] { ops::splitClipIntoStems (s, clip); });
+    };
+    H::fillAmbience = [] (Store& s, const Uuid& space) {
+        // fillAmbience says itself when the key is missing, as the Mac does.
+        work (s, [&s, space] { ops::fillAmbience (s, space); });
     };
     H::transcribeToTrack = [] (Store& s, const Uuid& track) {
         if (! needKey (s)) return;
@@ -119,7 +152,7 @@ void connectInspectorHooks (Agents& agents) {
 
 void disconnectInspectorHooks() {
     using H = edits::Hooks;
-    H::generate = nullptr; H::moreTakes = nullptr; H::composeMusic = nullptr; H::speakVoiceOver = nullptr;
+    H::generate = nullptr; H::moreTakes = nullptr; H::recompose = nullptr; H::clipStems = nullptr; H::fillAmbience = nullptr; H::composeMusic = nullptr; H::speakVoiceOver = nullptr;
     H::transcribeToTrack = nullptr; H::voices = nullptr; H::placeSteps = nullptr; H::originalSound = nullptr;
     H::importRevision = nullptr; H::chooseIR = nullptr; H::askClaude = nullptr; H::hasElevenLabs = nullptr;
 }

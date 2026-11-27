@@ -7,6 +7,8 @@
 #include "UI/Look/Scroller.h"
 #include "Commands/Agent.h"
 #include "Commands/ControlServer.h"
+#include "Services/Dictation.h"
+#include <visage/widgets.h>
 
 namespace mt {
 
@@ -16,6 +18,13 @@ public:
     ~ClaudePanel() override;
     void draw (visage::Canvas&) override;
     void resized() override;
+
+    // Files dropped on the panel are attached, as the Attach button does.
+    bool receivesDragDropFiles() override { return true; }
+    bool receivesMultipleDragDropFiles() override { return true; }
+    void dragFilesEnter (const std::vector<std::string>&) override { showDrop (true); }
+    void dragFilesExit() override { showDrop (false); }
+    void dropFiles (const std::vector<std::string>& paths) override;
 
     static const std::vector<std::string>& starters();
     /// claude mcp add momolay -- "<folder of momolay.exe>\momolay-mcp.exe"
@@ -33,6 +42,11 @@ private:
     void attach();
     void effortMenu();
     void layoutTabs();
+    void add (const Path&);
+    void rename (int index);
+    void finishRename (bool keep);
+    void dictate();
+    void showDrop (bool);
 
     Store& store;
     Agents& agents;
@@ -42,6 +56,14 @@ private:
     std::vector<std::unique_ptr<Tab>> tabs;
     IconButton plus { Icon::plus, 10 }, close { Icon::xmark, 9 };
     PillButton clear { "Clear" }, effort { "High" }, attachButton { "Attach" }, stop { "Stop" };
+    class Mic;
+    std::unique_ptr<Mic> mic;
+    Dictation dictation;
+    bool dropping = false;
+    visage::Frame dropMark;   // over everything while files are dragged over the panel
+    /// The tab being renamed, and the box over it.
+    int renaming = -1;
+    std::unique_ptr<visage::TextEditor> renameBox;
     std::vector<Path> files;
     std::optional<Uuid> editing;
     int token = 0;

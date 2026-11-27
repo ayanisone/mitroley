@@ -68,6 +68,7 @@ private:
     Json messages = Json::array();
     std::atomic<bool> busy { false };
     std::atomic<int> turn { 0 };
+    std::shared_ptr<net::Cancel> inflight;   // the request being sent, for Stop (under lock)
     std::thread worker;
 };
 

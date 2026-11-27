@@ -3,6 +3,7 @@
 #include "Platform.h"
 #include "UI/Timeline/TimelineDraw.h"
 #include "UI/Timeline/TimelineEdits.h"
+#include "UI/Sheets/Sheet.h"
 
 namespace mt::FileMenu {
 
@@ -45,6 +46,7 @@ void show (Store& s, visage::Frame* from, visage::Point at) {
     film.item ("As One Track", [&s] { originalSound (s); });
     m.sub ("Use the Film's Own Sound", std::move (film), s.project.video.has_value());
     m.item (std::string ("Export") + more, [&s] { s.showExport = true; s.changed(); });
+    m.item (std::string ("Dub Into Other Languages") + more, [] { if (SheetLayer::shown) SheetLayer::shown->open ("dub"); });
     m.item ("Show Session in Explorer", [&s] { Sessions::showSession (s); });
     m.show (from, at);
 }

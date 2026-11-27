@@ -409,13 +409,24 @@ MusicPlan musicPlan (const Project& project, const std::string& style, std::opti
     return plan;
 }
 
-Uuid composeMusic (Store& s, const std::string& style, std::optional<std::vector<MusicSection>> sections, std::optional<Uuid> track, const MusicOptions& o) {
+Uuid composeMusic (Store& s, const std::string& style, std::optional<std::vector<MusicSection>> sections, std::optional<Uuid> track, const MusicOptions& o,
+                   std::optional<Uuid> into, std::optional<double> from) {
     MusicPlan plan;
     Uuid trackID;
     Clip clip;
     Path audio;
+    bool another = false;
     onUi ([&] {
-        plan = musicPlan (s.project, style, sections, o, s.playhead());
+        // `from` stands in for the playhead: musicPlan starts a hand-set length there (loopOnly is off when it is given).
+        plan = musicPlan (s.project, style, sections, o, from ? *from : s.playhead());
+        if (into && s.project.locateClip (*into)) {
+            // Another take of a piece that is already there.
+            another = true;
+            clip = *findClip (s.project, *into);
+            quiet (s, [&] (Project& p) { if (auto* c = findClip (p, *into)) { c->pending += 1; c->error.reset(); } });
+            audio = subfolder (s, "Audio");
+            return;
+        }
         if (track && s.project.trackIndex (*track) >= 0) trackID = *track;
         else {
             for (auto& t : s.project.tracks) if (t.kind == TrackKind::music) { trackID = t.id; break; }
@@ -446,6 +457,12 @@ Uuid composeMusic (Store& s, const std::string& style, std::optional<std::vector
                 Take t; t.file = "Audio/" + utf8 (file.filename()); t.duration = d;
                 c->takes.push_back (t);
                 c->duration = std::min (plan.length, d);
+                if (another) {
+                    // The new piece becomes the one that plays, placed where it was asked for.
+                    c->activeTake = (int) c->takes.size() - 1;
+                    c->start = plan.start;
+                    c->loop = false;
+                }
             });
         });
     } catch (const std::exception& e) {
@@ -454,6 +471,69 @@ Uuid composeMusic (Store& s, const std::string& style, std::optional<std::vector
         throw;
     }
     return clip.id;
+}
+
+void recompose (Store& s, const Uuid& clipID, std::optional<double> length) {
+    std::optional<Clip> clip;
+    Uuid track;
+    MusicOptions o;
+    onUi ([&] {
+        auto l = s.project.locateClip (clipID);
+        if (! l) return;
+        clip = s.project.tracks[(size_t) l->first].clips[(size_t) l->second];
+        track = s.project.tracks[(size_t) l->first].id;
+        o = s.project.music.value_or (MusicOptions {});
+    });
+    if (! clip) return;
+    // The clip's own description is the style; how it is sung and what to leave out come from the session's music settings.
+    o.genre = clip->prompt; o.mood.clear(); o.instruments.clear(); o.tempo.reset();
+    o.loopOnly = false;
+    o.length = length;
+    composeMusic (s, "", std::nullopt, track, o, clipID, length ? std::optional<double> (clip->start) : std::nullopt);
+}
+
+std::vector<AmbienceRange> ambienceRanges (const Project& p, const Uuid& id) {
+    auto scenes = p.scenes;
+    std::stable_sort (scenes.begin(), scenes.end(), [] (auto& a, auto& b) { return a.start < b.start; });
+    std::vector<AmbienceRange> ranges;
+    for (size_t i = 0; i < scenes.size(); ++i) {
+        auto& sc = scenes[i];
+        if (sc.spaceID != id) continue;
+        const bool hasNext = i + 1 < scenes.size();
+        double lead = i > 0 ? sc.transition : 0.3;
+        double tail = hasNext ? scenes[i + 1].transition : 0.5;
+        double start = std::max (0.0, sc.start - (i > 0 ? lead / 2 : 0));
+        double end = std::min (p.duration, sc.end + (hasNext ? tail / 2 : 0));
+        if (! ranges.empty() && ranges.back().end >= start - 0.02) { ranges.back().end = end; ranges.back().fadeOut = tail; }
+        else ranges.push_back ({ start, end, lead, tail });
+    }
+    return ranges;
+}
+
+int fillAmbience (Store& s, const Uuid& id) {
+    std::string prompt, name;
+    std::vector<AmbienceRange> ranges;
+    Uuid track;
+    bool keyless = false;
+    onUi ([&] {
+        auto* sp = s.project.space (std::optional<Uuid> (id));
+        if (! sp || sp->ambiencePrompt.empty()) return;
+        if (! Secrets::has (Secrets::Key::elevenLabs)) { keyless = true; s.say ("Add your ElevenLabs API key in Settings to generate sounds.", true); return; }
+        prompt = sp->ambiencePrompt;
+        name = sp->name;
+        ranges = ambienceRanges (s.project, id);
+        if (ranges.empty()) return;
+        for (auto& t : s.project.tracks) if (t.kind == TrackKind::ambience) { track = t.id; break; }
+        if (track.empty()) track = addTrack (s, TrackKind::ambience);
+    });
+    if (keyless || ranges.empty()) return 0;
+    std::vector<std::future<void>> jobs;
+    for (auto r : ranges)
+        jobs.push_back (std::async (std::launch::async, [&, r] {
+            generate (s, prompt, track, r.start, r.end - r.start, 2, true, 0.3, name, r.fadeIn, r.fadeOut, -6);
+        }));
+    for (auto& j : jobs) j.wait();
+    return (int) ranges.size();
 }
 
 // MARK: - Footsteps
@@ -624,11 +704,11 @@ bool unzip (const Path& archive, const Path& into) {
 }
 }
 
-std::vector<std::string> splitOriginalSound (Store& s) {
-    if (! Secrets::has (Secrets::Key::elevenLabs)) throw ServiceError ("Add your ElevenLabs API key in Settings to split the film's sound.");
-    setBusy (s, "Splitting the film's sound");
-    struct Clear { Store& s; ~Clear() { setBusy (s, ""); } } clear { s };
-    auto file = extractOriginalAudio (s);
+namespace {
+/// Sends a file to ElevenLabs, unpacks the stems it returns and puts each on a new track in one group (Store.layStems).
+/// `make` builds each stem's clip from its title, length and path in the session.
+std::vector<std::string> layStems (Store& s, const Path& file, const std::string& prefix, const std::string& group, bool muted,
+                                   const std::function<Clip (const std::string&, double, const std::string&)>& make) {
     auto zip = ElevenLabs::stems (file);
     Path audio;
     onUi ([&] { audio = subfolder (s, "Audio"); });
@@ -657,30 +737,71 @@ std::vector<std::string> splitOriginalSound (Store& s) {
                 auto title = vocal ? std::string ("Voice") : other ? std::string ("Other (effects, pads)") : stem;
                 if (! vocal && ! other && ! title.empty()) title[0] = (char) std::toupper ((unsigned char) title[0]);
                 Track t;
-                t.name = "Original \xc2\xb7 " + title;
+                t.name = prefix + " \xc2\xb7 " + title;
                 t.kind = vocal ? TrackKind::dialogue : other ? TrackKind::fx : TrackKind::music;
                 t.spaceMode = SpaceMode::dry;
                 double d = Media::duration (f);
                 auto rel = std::filesystem::relative (f, work, ec);
-                Clip c;
-                c.name = title; c.start = 0; c.duration = d; c.fadeIn = 0; c.fadeOut = 0;
-                Take tk; tk.file = "Audio/" + workName + "/" + utf8 (rel.empty() ? f.filename() : rel); tk.duration = d;
-                for (auto& ch : tk.file) if (ch == '\\') ch = '/';
-                c.takes = { tk };
-                t.clips = { c };
+                std::string path = "Audio/" + workName + "/" + utf8 (rel.empty() ? f.filename() : rel);
+                for (auto& ch : path) if (ch == '\\') ch = '/';
+                t.clips = { make (title, d, path) };
                 p.tracks.push_back (t);
                 names.push_back (title);
                 ids.push_back (t.id);
             }
             TrackGroup g;
-            g.name = "Original sound";
-            g.mute = true;
+            g.name = group;
+            g.mute = muted;
             if (! p.groups) p.groups.emplace();
             p.groups->push_back (g);
             for (auto& t : p.tracks) if (std::find (ids.begin(), ids.end(), t.id) != ids.end()) t.groupID = g.id;
             p.tidyGroups();
         });
-        s.say ("The film's sound is split into " + std::to_string (names.size()) + " stems, muted. Solo one to hear it.");
+    });
+    return names;
+}
+}
+
+std::vector<std::string> splitOriginalSound (Store& s) {
+    if (! Secrets::has (Secrets::Key::elevenLabs)) throw ServiceError ("Add your ElevenLabs API key in Settings to split the film's sound.");
+    setBusy (s, "Splitting the film's sound");
+    struct Clear { Store& s; ~Clear() { setBusy (s, ""); } } clear { s };
+    auto file = extractOriginalAudio (s);
+    auto names = layStems (s, file, "Original", "Original sound", true, [] (const std::string& title, double d, const std::string& path) {
+        Clip c;
+        c.name = title; c.start = 0; c.duration = d; c.fadeIn = 0; c.fadeOut = 0;
+        Take tk; tk.file = path; tk.duration = d;
+        c.takes = { tk };
+        return c;
+    });
+    onUi ([&] { s.say ("The film's sound is split into " + std::to_string (names.size()) + " stems, muted. Solo one to hear it."); });
+    return names;
+}
+
+std::vector<std::string> splitClipIntoStems (Store& s, const Uuid& id) {
+    if (! Secrets::has (Secrets::Key::elevenLabs)) throw ServiceError ("Add your ElevenLabs API key in Settings to split a sound into stems.");
+    std::optional<Clip> clip;
+    Path file;
+    onUi ([&] {
+        if (auto* c = findClip (s.project, id); c && c->take()) { clip = *c; file = s.urlFor (*c->take()); }
+    });
+    if (! clip) throw ServiceError ("That clip has no sound yet.");
+    setBusy (s, "Splitting " + clip->name + " into stems");
+    struct Clear { Store& s; ~Clear() { setBusy (s, ""); } } clear { s };
+    const Clip src = *clip;
+    auto names = layStems (s, file, src.name, src.name + " stems", false, [src] (const std::string& title, double d, const std::string& path) {
+        Clip c;
+        c.name = title; c.start = src.start; c.duration = std::min (src.duration, std::max (0.05, d - src.offset));
+        c.fadeIn = src.fadeIn; c.fadeOut = src.fadeOut;
+        Take tk; tk.file = path; tk.duration = d;
+        c.takes = { tk };
+        c.offset = src.offset;
+        c.gain = src.gain;
+        return c;
+    });
+    onUi ([&] {
+        s.mutate ([&] (Project& p) { if (auto* c = findClip (p, id)) c->muted = true; });
+        s.say (src.name + " is split into " + std::to_string (names.size()) + " stems on their own tracks. The clip itself is muted, so nothing plays twice.");
     });
     return names;
 }

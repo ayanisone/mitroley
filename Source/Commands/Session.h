@@ -41,7 +41,17 @@ struct MusicSection { double start = 0, end = 0; std::string cue; std::vector<st
 /// The composition plan sent to ElevenLabs for a piece (Store.composeMusic): the chunks, where it starts and its length.
 struct MusicPlan { Json chunks = Json::array(); double start = 0, length = 0; std::string prompt; };
 MusicPlan musicPlan (const Project&, const std::string& style, std::optional<std::vector<MusicSection>> sections, const MusicOptions&, double playhead);
-Uuid composeMusic (Store&, const std::string& style, std::optional<std::vector<MusicSection>> sections, std::optional<Uuid> track, const MusicOptions&);
+/// `into`: an existing music clip that gets the new piece as another take. `from`: where a piece of a hand-set length starts.
+Uuid composeMusic (Store&, const std::string& style, std::optional<std::vector<MusicSection>> sections, std::optional<Uuid> track, const MusicOptions&,
+                   std::optional<Uuid> into = {}, std::optional<double> from = {});
+/// Another version of a music clip from its description (Store.recompose). `length` unset: the whole film from its start.
+void recompose (Store&, const Uuid& clip, std::optional<double> length);
+
+/// The stretches a space's ambience bed covers (Store.fillAmbience): runs of its scenes, overlapping by the transitions.
+struct AmbienceRange { double start = 0, end = 0, fadeIn = 0, fadeOut = 0; };
+std::vector<AmbienceRange> ambienceRanges (const Project&, const Uuid& space);
+/// A looping bed for every run of scenes that uses a space. Returns how many beds were asked for.
+int fillAmbience (Store&, const Uuid& space);
 
 int placeSteps (Store&, const Uuid& track, std::vector<double> times, const std::string& prompt, std::optional<Uuid> source, double gain,
                 double variation, std::optional<std::pair<double, double>> replace);
@@ -51,6 +61,8 @@ std::string stepsPrompt (const std::string& prompt);
 Path extractOriginalAudio (Store&);
 Uuid addOriginalSound (Store&);
 std::vector<std::string> splitOriginalSound (Store&);
+/// Splits one clip into stems on new tracks in a group and mutes the clip (Store.splitClipIntoStems).
+std::vector<std::string> splitClipIntoStems (Store&, const Uuid& clip);
 
 std::vector<SpokenLine> transcribe (Store&);
 std::vector<SpokenLine> transcribeToTrack (Store&, std::optional<Uuid> track = {});

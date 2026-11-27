@@ -4,8 +4,19 @@
 #pragma once
 
 #include "Base/Base.h"
+#include <mutex>
 
 namespace mt::net {
+
+/// Lets another thread abort a request in flight (the Mac cancels the URLSession task): cancel() closes the WinHTTP
+/// request handle, which makes the waiting call return at once. A request cancelled before it starts is not sent.
+struct Cancel {
+    void cancel();
+    bool cancelled() const { std::lock_guard g (lock); return done; }
+    mutable std::mutex lock;
+    void* handle = nullptr;   // the HINTERNET of the request being sent
+    bool done = false;
+};
 
 struct Request {
     std::string method = "GET";
@@ -13,6 +24,7 @@ struct Request {
     std::vector<std::pair<std::string, std::string>> headers;
     std::string body;               // bytes
     double timeout = 300;           // seconds, for every stage of the request
+    std::shared_ptr<Cancel> cancel; // optional: lets another thread stop it
     std::string header (std::string_view name) const;
 };
 
