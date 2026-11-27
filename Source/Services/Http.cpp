@@ -78,7 +78,17 @@ struct Handle {
 }
 #endif
 
+void Cancel::cancel() {
+    std::lock_guard g (lock);
+    done = true;
+#ifdef _WIN32
+    if (handle) WinHttpCloseHandle ((HINTERNET) handle);
+#endif
+    handle = nullptr;
+}
+
 Response send (const Request& r) {
+    if (r.cancel && r.cancel->cancelled()) return { 0, {}, "Stopped." };
     if (intercept) return intercept (r);
     Response out;
 #ifdef _WIN32
@@ -102,11 +112,23 @@ Response send (const Request& r) {
     Handle req { WinHttpOpenRequest (connect.h, wide (r.method).c_str(), target.c_str(), nullptr, WINHTTP_NO_REFERER,
                                      WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0) };
     if (! req.h) { out.error = "Could not make the request."; return out; }
+    // From here a Stop on another thread closes the request handle; the handle is then the canceller's to close.
+    struct Registered {
+        Cancel* c; Handle& h;
+        ~Registered() { if (! c) return; std::lock_guard g (c->lock); if (c->done) h.h = nullptr; else c->handle = nullptr; }
+    } registered { r.cancel.get(), req };
+    if (r.cancel) {
+        std::lock_guard g (r.cancel->lock);
+        if (r.cancel->done) { out.error = "Stopped."; return out; }
+        r.cancel->handle = req.h;
+    }
+    auto stopped = [&] { return r.cancel && r.cancel->cancelled(); };
     std::wstring headers;
     for (auto& [k, v] : r.headers) headers += wide (k) + L": " + wide (v) + L"\r\n";
     BOOL ok = WinHttpSendRequest (req.h, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), (DWORD) -1,
                                   r.body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID) r.body.data(), (DWORD) r.body.size(), (DWORD) r.body.size(), 0);
     if (! ok || ! WinHttpReceiveResponse (req.h, nullptr)) {
+        if (stopped()) { out.error = "Stopped."; return out; }
         out.error = GetLastError() == ERROR_WINHTTP_TIMEOUT ? "The request timed out." : "Could not connect. Check the connection.";
         return out;
     }
@@ -121,6 +143,7 @@ Response send (const Request& r) {
         if (! WinHttpReadData (req.h, chunk.data(), avail, &got) || got == 0) break;
         out.body.append (chunk.data(), got);
     }
+    if (stopped()) return { 0, {}, "Stopped." };
 #else
     out.error = "No HTTP on this system yet.";
 #endif
