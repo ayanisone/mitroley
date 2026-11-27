@@ -1,6 +1,7 @@
 #include "Store.h"
 #include "SelfTest.h"
 #include "DSP/ConformTool.h"
+#include "Commands/CommandTest.h"
 #include "UI/MainWindow.h"
 #include "UI/Sessions.h"
 #include "Media/Media.h"
@@ -60,6 +61,13 @@ int run() {
             return mt::Conform::conformCommand (mt::pathFrom (args[i + 1]), mt::pathFrom (args[i + 2]), project);
         }
     }
+
+    // momolay --commandtest <session> <testdata>: the offline checks of the command layer, the bridge and the requests.
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i] == "--commandtest") {
+            attachConsole();
+            return mt::CommandTest::run (i + 1 < args.size() ? args[i + 1] : "", i + 2 < args.size() ? args[i + 2] : "");
+        }
 
     mt::Store store;
     if (! args.empty() && std::filesystem::exists (mt::pathFrom (args[0]) / "project.json")) store.open (mt::pathFrom (args[0]));

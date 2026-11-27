@@ -1,6 +1,6 @@
 // Settings (Panels.swift SettingsSheet): the ElevenLabs and Anthropic keys and models, the format new sessions are
 // mixed for, where exports go and how often to save, the theme picker with its motion level, the mixer, slider and
-// cable looks, and the hint switches. Keys are checked for their shape before they are stored (Keys.h).
+// cable looks, and the hint switches. Keys are checked for their shape before they are stored (Services/Secrets.h).
 #pragma once
 #include "Sheet.h"
 

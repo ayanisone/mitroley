@@ -10,6 +10,7 @@
 #include "UI/Sheets/Sheet.h"
 #include "UI/Sheets/RoomWindow.h"
 #include "UI/Sheets/Versions.h"
+#include "UI/Claude/ClaudePanel.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -203,7 +204,10 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     {
         auto inspector = std::make_unique<InspectorView> (store);
         inspector->chooseVideo = [this] { picture.chooseVideo(); };
-        setSide (std::move (inspector));
+        // The side slot shows the inspector, or the Claude panel while store.showClaude is set (Ctrl+K). The agents and
+        // the control server for the MCP bridge live as long as the window.
+        claude = std::make_unique<ClaudeHost> (store);
+        side.hold (claude->makeSide (std::move (inspector)));
     }
 
     // The timeline and the mixer. The dock draws the mixer's header (its Console / Cards switch), so the mixer has none.
@@ -275,6 +279,9 @@ void MainWindow::openRoom() {
 
 MainWindow::~MainWindow() {
     store.unlisten (listenToken);
+    // The Claude panel in the side slot uses the agents: it goes first.
+    side.hold (nullptr);
+    claude.reset();
     if (dockWindow) { auto part = dockWindow->take(); dockWindow.reset(); }
     pictureWindow.reset();
     room.reset();
@@ -284,7 +291,9 @@ void MainWindow::setTimeline (std::unique_ptr<visage::Frame> f) { timeline.hold 
 void MainWindow::setDock (std::unique_ptr<visage::Frame> f) { dock.setMixer (std::move (f)); }
 void MainWindow::setDockLibrary (std::unique_ptr<visage::Frame> f) { dock.setLibrary (std::move (f)); }
 void MainWindow::setBrowser (std::unique_ptr<visage::Frame> f) { browser.hold (std::move (f)); }
-void MainWindow::setSide (std::unique_ptr<visage::Frame> f) { side.hold (std::move (f)); }
+void MainWindow::setSide (std::unique_ptr<visage::Frame> f) {
+    if (claude) claude->setInspector (std::move (f)); else side.hold (std::move (f));
+}
 void MainWindow::setPicture (std::unique_ptr<visage::Frame> f) { picture.setPicture (std::move (f)); }
 
 void MainWindow::storeChanged() {
@@ -433,6 +442,8 @@ bool MainWindow::keyPress (const visage::KeyEvent& k) {
     if (k.isMainModifier() && ! k.isAltDown() && key == KeyCode::R) { openRoom(); return true; }
     if (FileMenu::key (store, k)) return true;
     if (k.isMainModifier() && key == KeyCode::K) { store.showClaude = ! store.showClaude; store.changed(); return true; }
+    // Esc puts the assistant away (FoleyApp.swift's key monitor).
+    if (key == KeyCode::Escape && store.showClaude && ! store.showExport && ! store.showSettings) { store.showClaude = false; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::E) { store.showExport = true; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::Comma) { store.showSettings = true; store.changed(); return true; }
     if (key == KeyCode::Backslash && ! k.isMainModifier()) { store.setFilmOnly (! store.filmOnly); return true; }

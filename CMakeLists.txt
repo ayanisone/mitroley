@@ -111,7 +111,25 @@ endif()
 # The app.
 file(GLOB_RECURSE MOMOLAY_UI CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/*.cpp)
 list(REMOVE_ITEM MOMOLAY_UI ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
-add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI})
+# The command layer Claude drives, the control server, the agents and the web services (WinHTTP, DPAPI: system libraries).
+file(GLOB_RECURSE MOMOLAY_COMMANDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/Commands/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/Source/Services/*.cpp)
+add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI} ${MOMOLAY_COMMANDS})
+if(WIN32)
+    target_link_libraries(momolay PRIVATE winhttp crypt32 ws2_32 bcrypt)
+endif()
+
+# momolay-mcp: the stdio MCP server that forwards to the running app (foley-mcp on the Mac). No logic of its own.
+add_executable(momolay-mcp ${CMAKE_CURRENT_SOURCE_DIR}/Source/Mcp/main.cpp ${CMAKE_CURRENT_SOURCE_DIR}/Source/Services/Http.cpp
+               ${CMAKE_CURRENT_SOURCE_DIR}/Source/Base/Base.cpp)
+target_include_directories(momolay-mcp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+target_link_libraries(momolay-mcp PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(momolay-mcp PRIVATE _USE_MATH_DEFINES NOMINMAX WIN32_LEAN_AND_MEAN)
+if(WIN32)
+    target_link_libraries(momolay-mcp PRIVATE winhttp shell32 ole32)
+endif()
+if(MSVC)
+    target_compile_options(momolay-mcp PRIVATE /utf-8 /W3 /permissive- /Zc:__cplusplus)
+endif()
 
 # The interface's own shaders (the backdrop flag) and the theme pictures, built into the exe.
 file(GLOB MOMOLAY_SHADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Look/shaders/[vf]s_*.sc)
