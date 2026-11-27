@@ -2,6 +2,8 @@
 #include "UI/Look/ThemePicker.h"
 #include "UI/Timeline/TimelineView.h"
 #include "UI/Mixer/MixerView.h"
+#include "UI/Timeline/TimelineEdits.h"
+#include "UI/Wiring.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -196,8 +198,21 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
         side.hold (std::move (holder));
     }
 
-    setTimeline (std::make_unique<TimelineView> (store));
-    setDock (std::make_unique<MixerView> (store));
+    // The timeline and the mixer. The dock draws the mixer's header (its Console / Cards switch), so the mixer has none.
+    wireParts (store);
+    auto tlv = std::make_unique<TimelineView> (store);
+    timelinePart = tlv.get();
+    setTimeline (std::move (tlv));
+    auto mix = std::make_unique<MixerView> (store, false);
+    mixerPart = mix.get();
+    setDock (std::move (mix));
+    // The output meter in the transport opens the master bus panel, as on the Mac.
+    transport().onShowMaster = [this] {
+        if (! mixerPart) return;
+        auto* m = transport().meterFrame();
+        mixerPart->openMasterPanel (m, m->localBounds());
+    };
+    transport().onLoopSelection = [this] { tl::loopSelection (store); };
 
     picture.onPopOut = [this] (bool out) { popOutPicture (out); };
     dock.onPopOut = [this] (const std::string& w) { popOutDock (w); };
@@ -248,6 +263,7 @@ void MainWindow::storeChanged() {
         store.say ("Backdrop \xc2\xb7 " + Theme::current().name);
         titleStyled = false;
     }
+    const bool glass = Theme::glass();
     flag.refresh();
     for (GlassPanel* g : std::initializer_list<GlassPanel*> { &browser, &timeline, &side, &dock, toolbar.get(), &picture.transport(), &picture.tools() })
         g->refreshLook();
@@ -257,6 +273,8 @@ void MainWindow::storeChanged() {
     if (t != title) { title = t; setTitle (t); }
     layout();
     redraw();
+    // The backdrop's picture decides whether panels are glass: every part redraws with the new look.
+    if (Theme::glass() != glass) store.changed();
 }
 
 void MainWindow::resized() { layout(); }
@@ -319,6 +337,8 @@ void MainWindow::styleTitleBar() {
 
 void MainWindow::draw (visage::Canvas& c) {
     styleTitleBar();
+    // Keys work from the start, before anything has been clicked: the window takes them until a part does.
+    if (! focusTaken && window()) { focusTaken = true; requestKeyboardFocus(); }
     c.setColor (vc (Theme::bg()));
     c.fill (0, 0, width(), height());
 }
@@ -358,9 +378,9 @@ void MainWindow::popOutPicture (bool out) {
 bool MainWindow::keyPress (const visage::KeyEvent& k) {
     using visage::KeyCode;
     const auto key = k.keyCode();
-    if (key == KeyCode::Space) { store.togglePlay(); return true; }
-    if (key == KeyCode::Return) { store.seek (transport().looping() ? store.project.loopStart.value_or (0) : 0); return true; }
-    if (k.isMainModifier() && key == KeyCode::Z) { if (k.isShiftDown()) store.redo(); else store.undo(); return true; }
+    // The one place Space, Ctrl+Z and Ctrl+Shift+Z are handled, whichever part has the keyboard.
+    if (key == KeyCode::Space && ! k.isShiftDown() && ! k.isMainModifier() && ! k.isAltDown()) { store.togglePlay(); return true; }
+    if (k.isMainModifier() && ! k.isAltDown() && key == KeyCode::Z) { if (k.isShiftDown()) store.redo(); else store.undo(); return true; }
     if (k.isMainModifier() && k.isAltDown()) {
         if (key == KeyCode::M) { store.toggleDock ("mixer"); return true; }
         if (key == KeyCode::L) { store.browser = ! store.browser; if (store.browser && store.dock == "library") store.dock.clear(); store.changed(); return true; }
@@ -369,11 +389,9 @@ bool MainWindow::keyPress (const visage::KeyEvent& k) {
     if (k.isMainModifier() && key == KeyCode::K) { store.showClaude = ! store.showClaude; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::E) { store.showExport = true; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::Comma) { store.showSettings = true; store.changed(); return true; }
-    if (key == KeyCode::Backslash && ! k.isMainModifier()) { transport().setFilmOnly (! transport().filmOnly()); return true; }
-    // The tools, one key each.
-    if (! k.isMainModifier() && ! k.isAltDown())
-        for (auto& item : ToolStrip::items())
-            if ((int) key == (int) item.key) { store.tool = item.tool; store.changed(); return true; }
+    if (key == KeyCode::Backslash && ! k.isMainModifier()) { store.setFilmOnly (! store.filmOnly); return true; }
+    // Everything else the part with the keyboard left: the timeline's commands (tools, delete, split, nudge, loop...).
+    if (timelinePart && timelinePart->handleKey (k)) return true;
     return false;
 }
 

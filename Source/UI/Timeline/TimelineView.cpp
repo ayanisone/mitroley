@@ -105,7 +105,7 @@ void TimelineView::changed() {
     sh->layout = layoutRows (store);
     if (std::abs (store.zoom - zoomTarget) > 1e-9 && ! zoomClock->running()) zoomTarget = store.zoom;
     if (std::abs (store.vzoom - vzoomTarget) > 1e-9) vzoomTarget = store.vzoom;
-    if (currentTool (store) != ToolKind::marquee) sh->marquee.reset();
+    if (store.tool != Tool::marquee) sh->marquee.reset();
     updateScale();
     clampScroll();
     for (auto* g : { (Glass*) pinned.get(), (Glass*) headers.get(), (Glass*) corner.get() }) g->syncGlass();
@@ -275,7 +275,6 @@ bool TimelineView::handleKey (const visage::KeyEvent& e) {
     }
     if (ctrl) {
         switch (k) {
-            case K::Z: if (shift) s.redo(); else s.undo(); return true;
             case K::D: if (shift) return false; duplicateClip (s); return true;
             case K::T: if (shift) return false; splitClip (s); return true;
             case K::F: if (shift) return false; crossfade (s); return true;
@@ -299,7 +298,7 @@ bool TimelineView::handleKey (const visage::KeyEvent& e) {
     // Plain keys (the key monitor in FoleyApp.swift).
     if (! shift && (int) k >= 'a' && (int) k <= 'z' && k != K::T) {
         if (setToolByKey (s, (char) k)) {
-            if (currentTool (s) != ToolKind::marquee && sh->marquee) { sh->marquee.reset(); lanes->redraw(); }
+            if (s.tool != Tool::marquee && sh->marquee) { sh->marquee.reset(); lanes->redraw(); }
             return true;
         }
     }
@@ -312,10 +311,6 @@ bool TimelineView::handleKey (const visage::KeyEvent& e) {
         case K::Backspace:
             if (sh->marquee) { auto m = *sh->marquee; sh->marquee.reset(); deleteMarquee (s, m); return true; }
             deleteSelection (s);
-            return true;
-        case K::Space:
-            if (shift) return false;
-            s.togglePlay();
             return true;
         case K::Return:
         case K::Home:
