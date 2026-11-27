@@ -38,6 +38,8 @@ void show (Store& s, visage::Frame* from, visage::Point at) {
     m.separator();
     m.item ("Save", [&s] { Sessions::saveNow (s); });
     m.item (std::string ("Save As") + more, [&s] { Sessions::saveAsAsking (s); });
+    m.item (std::string ("Rename Session") + more, [&s] { Sessions::renameAsking (s); }, ! s.folder.empty());
+    m.item (std::string ("Share Session") + more, [&s] { Sessions::shareAsking (s); }, ! s.folder.empty());
     m.separator();
     m.item (std::string ("Import Video") + more, [&s] { Sessions::importVideoAsking (s); });
     m.item (std::string ("Import Sound") + more, [&s] { Sessions::importAudioAsking (s, targetTrack (s)); });

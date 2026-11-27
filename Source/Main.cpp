@@ -3,6 +3,7 @@
 #include "DSP/ConformTool.h"
 #include "Commands/CommandTest.h"
 #include "UI/MainWindow.h"
+#include "UI/Extras.h"
 #include "UI/Sessions.h"
 #include "Media/Media.h"
 #include <cstdio>
@@ -41,6 +42,7 @@ void attachConsole() {
 }
 
 int run() {
+    mt::Extras::installCrashHandler();
     auto args = arguments();
     // momolay --selftest <folder>: renders a small project offline and checks the engine. Prints ALL PASSED.
     for (size_t i = 0; i < args.size(); ++i)

@@ -33,6 +33,13 @@ void newSessionAsking (Store&);
 void openAsking (Store&);
 void saveNow (Store&);
 void saveAsAsking (Store&);
+/// File > Rename Session: asks for the new name in a small box.
+void renameAsking (Store&);
+/// File > Share Session: one .zip of everything the session needs (not Exports or Frames), via Windows' tar.exe.
+/// Returns an error, or empty. Runs where it is called.
+std::string share (Store&, const Path& dest);
+/// Asks where to put the zip (the Desktop to start with) and packs it on a worker thread.
+void shareAsking (Store&);
 void importVideoAsking (Store&);
 /// Audio files onto a track, one after the other from the playhead (Panels.importAudio).
 void importAudioAsking (Store&, const Uuid& track);
