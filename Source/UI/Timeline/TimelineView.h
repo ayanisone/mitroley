@@ -25,6 +25,11 @@ public:
     /// The window can pass keys here when the timeline does not have the keyboard. True if the key was used.
     bool handleKey (const visage::KeyEvent&);
 
+    /// A sound dragged out of the library browser: dragSound when the drag starts (the lanes then show where it would
+    /// land under the pointer), dropSound when it is let go (placed if over a track), endSoundDrag if it is called off.
+    void dragSound (const std::string& file);
+    void dropSound (const std::string& file);
+    void endSoundDrag();
     /// Scrolls so the given time is at the left of the lanes.
     void scrollToTime (double t);
     /// Starts or stops tapping footfalls in with T on a track (the Mac's Store.tapTrack); the taps are read with taps().

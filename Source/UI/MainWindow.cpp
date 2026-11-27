@@ -4,6 +4,8 @@
 #include "UI/Mixer/MixerView.h"
 #include "UI/Timeline/TimelineEdits.h"
 #include "UI/Wiring.h"
+#include "UI/FileMenu.h"
+#include "UI/Library/LibraryView.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -91,6 +93,10 @@ private:
 class MainWindow::Toolbar : public GlassPanel {
 public:
     explicit Toolbar (Store& s) : GlassPanel (Kind::floating, Shape::capsule), store (s) {
+        // The File menu (the Mac's menu bar, which this window does not have).
+        add (Icon::chevronDown, "File: new, open, recent, save, import video and sound (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+I)", [this] {
+            FileMenu::show (store, buttons.front().get(), { 0, h });
+        });
         add (Icon::sliders, "Mixer under the timeline: faders, buses, routing and sidechain (Ctrl+Alt+M)", [this] { store.toggleDock ("mixer"); });
         add (Icon::sidebarLeft, "Library down the left side: your own sounds, ready to drag onto a track (Ctrl+Alt+L)", [this] {
             store.browser = ! store.browser;
@@ -114,9 +120,9 @@ public:
     void refresh() {
         for (auto& b : buttons) b->setColour (white (0.88f));
         // Lit while what it opens is open.
-        buttons[0]->setColour (store.dock == "mixer" ? vc (Theme::accent()) : white (0.88f));
-        buttons[1]->setColour (store.browser ? vc (Theme::accent()) : white (0.88f));
-        buttons[2]->setColour (store.showClaude ? vc (Theme::accent()) : white (0.88f));
+        buttons[1]->setColour (store.dock == "mixer" ? vc (Theme::accent()) : white (0.88f));
+        buttons[2]->setColour (store.browser ? vc (Theme::accent()) : white (0.88f));
+        buttons[3]->setColour (store.showClaude ? vc (Theme::accent()) : white (0.88f));
     }
 
 private:
@@ -185,7 +191,8 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
                                                                     browserHandle.get(), toolbar.get(), toast.get(), &hints, &bubble })
         addChild (f);
 
-    browser.hold (std::make_unique<Placeholder> ("Library"));
+    // The library: down the left side, and docked under the timeline. Both drag sounds onto the timeline.
+    browser.hold (std::make_unique<LibraryView> (store, false, [this] { return timelinePart; }));
     timeline.hold (std::make_unique<Placeholder> ("Timeline"));
     side.hold (std::make_unique<Placeholder> ("Inspector"));
     // Until the Settings sheet exists: MOMOLAY_SHOW_THEMES=1 puts the theme picker in the side panel to try it.
@@ -206,6 +213,7 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     auto mix = std::make_unique<MixerView> (store, false);
     mixerPart = mix.get();
     setDock (std::move (mix));
+    setDockLibrary (std::make_unique<LibraryView> (store, true, [this] { return timelinePart; }));
     // The output meter in the transport opens the master bus panel, as on the Mac.
     transport().onShowMaster = [this] {
         if (! mixerPart) return;
@@ -386,6 +394,7 @@ bool MainWindow::keyPress (const visage::KeyEvent& k) {
         if (key == KeyCode::L) { store.browser = ! store.browser; if (store.browser && store.dock == "library") store.dock.clear(); store.changed(); return true; }
         if (key == KeyCode::I) { store.toggleSide(); return true; }
     }
+    if (FileMenu::key (store, k)) return true;
     if (k.isMainModifier() && key == KeyCode::K) { store.showClaude = ! store.showClaude; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::E) { store.showExport = true; store.changed(); return true; }
     if (k.isMainModifier() && key == KeyCode::Comma) { store.showSettings = true; store.changed(); return true; }

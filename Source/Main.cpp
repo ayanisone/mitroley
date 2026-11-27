@@ -1,6 +1,8 @@
 #include "Store.h"
 #include "SelfTest.h"
 #include "UI/MainWindow.h"
+#include "UI/Sessions.h"
+#include "Media/Media.h"
 #include <cstdio>
 
 #ifdef _WIN32
@@ -52,6 +54,12 @@ int run() {
 
     mt::MainWindow window (store);
     window.show (visage::Dimension::logicalPixels (1440), visage::Dimension::logicalPixels (900));
+    // momolay <session> <video>, or momolay <video>: the video comes into the open session (File > Import Video).
+    for (auto& a : args) {
+        auto p = mt::pathFrom (a);
+        if (! std::filesystem::is_regular_file (p)) continue;
+        if (auto v = mt::Media::probeVideo (p); v && v->width > 0) { mt::Sessions::importVideo (store, p); break; }
+    }
     window.runEventLoop();
     return 0;
 }

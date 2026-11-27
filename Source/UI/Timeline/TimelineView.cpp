@@ -171,6 +171,11 @@ void TimelineView::followPlayhead() {
     pinned->playhead.setBounds (px - 5.5f, 0, 11, pinnedH);
 }
 
+// A sound dragged out of the library: the lanes follow it as they follow a file dragged in from Explorer.
+void TimelineView::dragSound (const std::string& file) { lanes->dragFilesEnter ({ file }); }
+void TimelineView::dropSound (const std::string& file) { lanes->dropFiles ({ file }); }
+void TimelineView::endSoundDrag() { lanes->dragFilesExit(); }
+
 void TimelineView::scrollToTime (double t) {
     sh->scrollTo ((float) (t * sh->pps), sh->scrollY);
 }
