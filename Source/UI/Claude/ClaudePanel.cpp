@@ -267,6 +267,7 @@ ClaudePanel::ClaudePanel (Store& s, Agents& a) : store (s), agents (a) {
     scroll.setContent (entries.get());
     addChild (&scroll);
     editor->setMultiLine (true);
+    editor->setJustification (visage::Font::kTopLeft);
     editor->setFont (uiFont (13));
     editor->setBackgroundRounding (10);
     editor->setMargin (10, 8);

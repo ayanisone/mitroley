@@ -49,9 +49,9 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | done: console, cards, cables, panels, master panel on the live loudness meter; mounted in the dock |
 | Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | | not started |
 | RoomView.swift | 679 | | not started |
-| Commands.swift, Tools/MCP (`foley-mcp`), ControlServer.swift | 1174 | | not started |
-| ClaudeAgent.swift, VoiceAgent.swift, VoiceControl.swift, Dictation.swift | 1373 | | not started |
-| Services.swift (ElevenLabs, Anthropic), Voice.swift, Dubbing.swift | 881 | | not started |
+| Commands.swift, Tools/MCP (`foley-mcp`), ControlServer.swift | 1174 | Source/Commands (Commands, Tools, Session, Frames, ControlServer), Source/Mcp (`momolay-mcp`), docs/MCP.md | done: all 39 tools, checked offline with `--commandtest`; `import_revised_video` waits for Conform; debug_* tools are Mac only |
+| ClaudeAgent.swift, VoiceAgent.swift, VoiceControl.swift, Dictation.swift | 1373 | Source/Commands/Agent, Source/UI/Claude (panel in the side slot, Ctrl+K) | partial: agents (up to four), panel, undo done; agent rename, file drop and dictation not yet (TODO: Windows.Media.SpeechRecognition); VoiceAgent and VoiceControl not started |
+| Services.swift (ElevenLabs, Anthropic), Voice.swift, Dubbing.swift | 881 | Source/Services (Http on WinHTTP, Secrets on DPAPI, ElevenLabs), Source/Commands/Session | done (logic): requests checked offline, never sent; Voice-over inspector section and Dub sheet (UI) not yet |
 | Conform.swift (revised cut), VideoAnalysis.swift | 467 | | not started |
 | Sessions.swift, Store+More.swift | 745 | | partial (open/save) |
 | FoleyApp.swift (menus, commands, launch) | 415 | Source/Main.cpp | partial |
