@@ -1,6 +1,7 @@
 // Settings remembered between launches (the Mac keeps these in UserDefaults). One JSON file in the app data folder.
 #pragma once
 #include "Base.h"
+#include <set>
 
 namespace mt {
 
@@ -22,6 +23,7 @@ public:
 private:
     Path file;
     Json values = Json::object();
+    std::set<std::string> touched, removed;   // what this instance changed since it last saved
     bool dirty = false;
 };
 

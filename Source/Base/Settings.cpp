@@ -28,13 +28,26 @@ bool Settings::has (const std::string& k) const { return values.contains (k); }
 void Settings::set (const std::string& k, Json v) {
     if (values.contains (k) && values[k] == v) return;
     values[k] = std::move (v);
+    touched.insert (k); removed.erase (k);
     dirty = true;
 }
-void Settings::remove (const std::string& k) { if (values.erase (k)) dirty = true; }
+void Settings::remove (const std::string& k) { if (values.erase (k)) { removed.insert (k); touched.erase (k); dirty = true; } }
 
 void Settings::save() {
     if (! dirty) return;
-    if (writeTextAtomic (file, values.dump (2))) dirty = false;
+    // Another window or tool may have written the file since: keep its keys, and let the ones set here win.
+    Json merged = Json::object();
+    if (auto text = readText (file)) {
+        auto v = Json::parse (*text, nullptr, false);
+        if (v.is_object()) merged = v;
+    }
+    for (auto& k : touched) if (values.contains (k)) merged[k] = values[k];
+    for (auto& k : removed) merged.erase (k);
+    if (writeTextAtomic (file, merged.dump (2))) {
+        values = merged;
+        touched.clear(); removed.clear();
+        dirty = false;
+    }
 }
 
 } // namespace mt
