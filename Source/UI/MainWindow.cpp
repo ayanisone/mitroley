@@ -4,6 +4,7 @@
 #include "UI/Mixer/MixerView.h"
 #include "UI/Timeline/TimelineEdits.h"
 #include "UI/Wiring.h"
+#include "UI/Inspector/Inspector.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -187,7 +188,11 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
 
     browser.hold (std::make_unique<Placeholder> ("Library"));
     timeline.hold (std::make_unique<Placeholder> ("Timeline"));
-    side.hold (std::make_unique<Placeholder> ("Inspector"));
+    {
+        auto inspector = std::make_unique<InspectorView> (store);
+        inspector->chooseVideo = [this] { picture.chooseVideo(); };
+        setSide (std::move (inspector));
+    }
     // Until the Settings sheet exists: MOMOLAY_SHOW_THEMES=1 puts the theme picker in the side panel to try it.
     if (getenv ("MOMOLAY_SHOW_THEMES")) {
         auto holder = std::make_unique<visage::Frame>();

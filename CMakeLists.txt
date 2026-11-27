@@ -96,6 +96,7 @@ file(GLOB_RECURSE MOMOLAY_CORE CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engine/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Store.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/StoreEdits.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SelfTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Theme.cpp)
 add_library(momolay_core STATIC ${MOMOLAY_CORE})
