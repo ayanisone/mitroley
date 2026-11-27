@@ -175,7 +175,7 @@ Path Library::indexFile() { return appDataFolder() / "library.json"; }
 Path Library::home() {
     Path music;
 #ifdef _WIN32
-    if (const char* profile = std::getenv ("USERPROFILE")) music = pathFrom (profile) / "Music";
+    if (const auto profile = envVar ("USERPROFILE"); ! profile.empty()) music = pathFrom (profile) / "Music";
 #else
     if (const char* h = std::getenv ("HOME")) music = pathFrom (h) / "Music";
 #endif
