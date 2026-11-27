@@ -152,7 +152,15 @@ public:
         return { pk, pk };
     }
 
-    Meter masterMeter() override { return { masterL.exchange (0), masterR.exchange (0) }; }
+    // The transport and the mixer's master strip both read this each frame. The peak is taken at most once per 30 ms
+    // and handed to every reader in that time, so the second reader of a frame does not get an empty meter.
+    Meter masterMeter() override {
+        double now = nowSeconds();
+        if (now - masterReadAt >= 0.03) { masterHeld = { masterL.exchange (0), masterR.exchange (0) }; masterReadAt = now; }
+        return masterHeld;
+    }
+    Meter masterHeld;
+    double masterReadAt = -1;
 
     void audition (const Path& file, double from) override {
         StereoPtr buf;
