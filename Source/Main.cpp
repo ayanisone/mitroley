@@ -1,5 +1,6 @@
 #include "Store.h"
 #include "SelfTest.h"
+#include "DSP/ConformTool.h"
 #include "UI/MainWindow.h"
 #include <cstdio>
 
@@ -44,6 +45,19 @@ int run() {
             attachConsole();
             return mt::SelfTest::run (i + 1 < args.size() ? args[i + 1] : mt::utf8 (std::filesystem::current_path()));
         }
+    // momolay --cuts <video> [--verbose] and momolay --conform <old> <new> [project.json] (FoleyApp.swift).
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--cuts" && i + 1 < args.size()) {
+            attachConsole();
+            return mt::Conform::cutsCommand (mt::pathFrom (args[i + 1]), std::find (args.begin(), args.end(), "--verbose") != args.end());
+        }
+        if (args[i] == "--conform" && i + 2 < args.size()) {
+            attachConsole();
+            std::optional<mt::Path> project;
+            if (i + 3 < args.size()) project = mt::pathFrom (args[i + 3]);
+            return mt::Conform::conformCommand (mt::pathFrom (args[i + 1]), mt::pathFrom (args[i + 2]), project);
+        }
+    }
 
     mt::Store store;
     if (! args.empty() && std::filesystem::exists (mt::pathFrom (args[0]) / "project.json")) store.open (mt::pathFrom (args[0]));

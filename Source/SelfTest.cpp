@@ -7,6 +7,7 @@
 #include "DSP/Convolver.h"
 #include "DSP/Downmix.h"
 #include "DSP/Library.h"
+#include "DSP/Conform.h"
 #include "Engine/Exporter.h"
 #include "Engine/License.h"
 #include "Engine/Plugins.h"
@@ -264,6 +265,63 @@ void cutChecks (const Check& check) {
     std::string titles;
     for (auto& f : clean) titles += (titles.empty() ? "" : "; ") + f.title;
     check ("cut check passes an even mix", clean.empty(), clean.empty() ? "nothing found" : titles);
+}
+
+// MARK: Cut detection and the revised cut (VideoAnalysis.swift, Conform.swift)
+
+/// cuts_a.mp4 is four 2 s shots A B C D; cuts_b.mp4 the revised cut B A C D with A running 3 s (tools/make-testdata.ps1).
+void conformChecks (const Check& check, const Path& base) {
+    const auto a = base / "cuts_a.mp4", b = base / "cuts_b.mp4";
+    if (! std::filesystem::exists (a) || ! std::filesystem::exists (b)) {
+        check ("finds the cuts in a film", false, "cuts_a.mp4 or cuts_b.mp4 missing: run tools/make-testdata.ps1");
+        return;
+    }
+    auto found = VideoAnalysis::detectCuts (a);
+    std::string list;
+    for (double c : found) list += fmt ("%s%.2f", list.empty() ? "" : " ", c);
+    const bool cutsOk = found.size() == 3 && std::abs (found[0] - 2) < 0.045 && std::abs (found[1] - 4) < 0.045 && std::abs (found[2] - 6) < 0.045;
+    auto scenes = VideoAnalysis::scenesFrom (found, 8);
+    check ("finds the cuts in a film", cutsOk && scenes.size() == 4 && scenes[3].name == "Shot 4" && scenes[3].end == 8, "cuts at " + list + " (2, 4, 6 expected)");
+
+    auto oldFrames = Conform::frames (a), newFrames = Conform::frames (b);
+    auto ia = VideoAnalysis::info (a), ib = VideoAnalysis::info (b);
+    if (! ia || ! ib || oldFrames.empty() || newFrames.empty()) { check ("conform matches a revised cut", false, "the test films could not be read"); return; }
+    auto oldShots = Conform::shots (oldFrames, ia->duration), newShots = Conform::shots (newFrames, ib->duration);
+    auto m = Conform::match (oldFrames, newFrames, oldShots, newShots);
+    std::string desc = fmt ("%d -> %d shots; ", (int) oldShots.size(), (int) newShots.size());
+    for (auto& s : m.segments) desc += fmt ("[%.2f-%.2f %+.2f] ", s.start, s.end, s.delta);
+    for (auto& r : m.ranges) desc += fmt ("%s %.2f-%.2f ", r.kind.c_str(), r.start, r.end);
+    const auto& r = m.report;
+    double longer = 0;
+    for (auto& g : m.ranges) if (g.kind == "longer") longer += g.end - g.start;
+    check ("conform matches a revised cut", oldShots.size() == 4 && newShots.size() == 4 && r.kept + r.moved == 3 && r.longer == 1 && r.added == 0 && r.removed == 0
+                                               && std::abs (longer - 1) < 0.1,
+           desc + r.summary());
+
+    // A session on the old cut: one sound in each shot, a keyframe in C and the four scenes; conformed to the new cut.
+    Project p = Project::starter();
+    p.duration = 8; p.fps = 25;
+    p.scenes = VideoAnalysis::scenesFrom ({ 2, 4, 6 }, 8);
+    for (auto& t : p.tracks) t.clips.clear();
+    auto& fx = p.tracks[0];
+    fx.kind = TrackKind::fx;
+    for (double t : { 0.5, 2.5, 4.5, 6.5 }) { Clip c; c.name = fmt ("hit %.1f", t); c.start = t; c.duration = 0.5; fx.clips.push_back (c); }
+    fx.automation["volume"] = { key (4.2, -6), key (5.8, 0) };
+    auto [q, rep] = Conform::apply (p, *ib, m.segments, m.ranges, m.report);
+    auto at = [&] (const std::string& name) { for (auto& c : q.tracks[0].clips) if (c.name == name) return c.start; return -1.0; };
+    const auto& keys = q.tracks[0].keys (AutoParam::volume);
+    // The stretch A gained is given to a neighbouring scene, as Conform.swift does: the one that starts where it ends.
+    const SceneRegion* grown = nullptr;
+    int longerCount = 0;
+    for (auto& s : q.scenes) if (s.status == std::optional<std::string> ("longer")) { grown = &s; ++longerCount; }
+    const bool moved = std::abs (at ("hit 2.5") - 0.5) < 0.05 && at ("hit 0.5") >= 2 && at ("hit 0.5") < 5 && std::abs (at ("hit 4.5") - 5.5) < 0.05
+                       && std::abs (at ("hit 6.5") - 7.5) < 0.05 && keys.size() == 2 && std::abs (keys[0].time - 5.2) < 0.05
+                       && q.scenes.size() == 4 && longerCount == 1 && grown && std::abs (grown->end - grown->start - 3) < 0.1
+                       && q.duration == ib->duration && q.revision && rep.clipsKept == 4;
+    check ("conform moves sounds with their picture", moved,
+           fmt ("hits at %.2f %.2f %.2f %.2f, key at %.2f, %d scenes, %s grown to %.2f-%.2f; ", at ("hit 0.5"), at ("hit 2.5"), at ("hit 4.5"), at ("hit 6.5"),
+                keys.empty() ? -1.0 : keys[0].time, (int) q.scenes.size(), grown ? grown->name.c_str() : "none",
+                grown ? grown->start : -1.0, grown ? grown->end : -1.0) + rep.summary());
 }
 
 // MARK: The fold-downs
@@ -775,6 +833,7 @@ int run (const std::string& folder) {
         downmixChecks (check);
         busChecks (check);
         cutChecks (check);
+        conformChecks (check, base);
         // A serial made for "Test Person" with the author's key checks out; one changed letter does not.
         {
             const std::string serial = "MIT-VGVzdCBQZXJzb24-1houk_jxDmKLp1IoRhOCCe32E7HqEbOru7kzSIa_J8GswJf4eiX0AW6mzAic5CemSjuYgdESMmGZEBE2Gy9EAw";
