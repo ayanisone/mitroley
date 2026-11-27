@@ -211,6 +211,23 @@ public:
     ListRow row;
 };
 
+/// A plain text button (.buttonStyle(.plain) in the accent, or "‹ Session" in secondary).
+class LinkRow : public Row {
+public:
+    LinkRow (Text t, std::function<void()> click, std::function<Colour()> colour = [] { return Theme::accent(); }, bool back = false, float size = 12)
+        : text (std::move (t)), click (std::move (click)), colour (std::move (colour)), back (back), size (size) {}
+    float measure (float) override { return 18; }
+    void draw (visage::Canvas&) override;
+    void mouseDown (const visage::MouseEvent&) override { held = true; redraw(); }
+    void mouseUp (const visage::MouseEvent& e) override;
+private:
+    Text text;
+    std::function<void()> click;
+    std::function<Colour()> colour;
+    bool back, held = false;
+    float size;
+};
+
 /// A raised plate holding frames laid out by `place` (a take, a plug-in).
 class PlateRow : public Row {
 public:

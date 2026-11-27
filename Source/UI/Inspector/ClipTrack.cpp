@@ -671,7 +671,7 @@ void trackPanel (InspectorView& v, Form& f, const Uuid& id) {
     }
     if (kind == TrackKind::foley) stepsSection (v, f, id);
     if (! (H::hasElevenLabs && H::hasElevenLabs())) {
-        f.add<ListItemRow> (say ("Add an ElevenLabs key to generate"), nullptr, nullptr, [&s] { s.showSettings = true; s.changed(); });
+        f.add<LinkRow> (say ("Add an ElevenLabs key to generate"), [&s] { s.showSettings = true; s.changed(); }, [] { return Theme::accent(); }, false, 11.5f);
     }
 
     f.add<SectionRow> ("Mix");

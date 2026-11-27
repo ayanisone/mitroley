@@ -128,6 +128,7 @@ EditRow::EditRow (std::string placeholder, Text g, std::function<void (const std
     box->setBackgroundRounding (7);
     if (multi) { box->setMultiLine (true); box->setLineBreaks(); box->setJustification (visage::Font::kTopLeft); }
     else box->setTextFieldEntry();
+    box->setSelectOnFocus (false);
     shown = get();
     box->setText (shown);
     box->onTextChange() = [this] {
@@ -309,6 +310,26 @@ void SegmentRow::sync() { pill.setSelected (get()); }
 void SegmentRow::resized() {
     float w = std::min (width(), pill.idealWidth());
     pill.setBounds (leading ? 0 : (width() - w) / 2, 0, w, pill.idealHeight());
+}
+
+// MARK: - Links
+
+void LinkRow::draw (visage::Canvas& c) {
+    auto ink = vc (colour().opacity (held ? 0.6 : 1));
+    float x = 0;
+    if (back) {
+        c.setColor (ink);
+        c.segment (6, height() / 2 - 4.5f, 2, height() / 2, 1.6f, true);
+        c.segment (2, height() / 2, 6, height() / 2 + 4.5f, 1.6f, true);
+        x = 13;
+    }
+    drawText (c, text(), size, back, ink, x, 0, width() - x, height());
+}
+
+void LinkRow::mouseUp (const visage::MouseEvent& e) {
+    held = false;
+    redraw();
+    if (localBounds().contains (e.position) && click) visage::runOnEventThread (click);
 }
 
 // MARK: - List rows

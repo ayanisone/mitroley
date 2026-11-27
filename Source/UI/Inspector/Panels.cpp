@@ -160,8 +160,7 @@ void scenePanel (InspectorView& v, Form& f, const Uuid& id) {
     menu->dot = [spaceOf] () -> std::optional<Colour> { auto* sp = spaceOf(); return sp ? colour (*sp) : Colour::rgb (1, 1, 1, 0.3); };
     if (auto* sp = spaceOf()) {
         Uuid sid = sp->id;
-        f.add<ListItemRow> ([spaceOf] { auto* x = spaceOf(); return x ? "Edit " + x->name + "\xE2\x80\xA6" : std::string(); }, nullptr, nullptr,
-                            [&s, sid] { select (s, K::space, sid); });
+        f.add<LinkRow> ([spaceOf] { auto* x = spaceOf(); return x ? "Edit " + x->name + "\xE2\x80\xA6" : std::string(); }, [&s, sid] { select (s, K::space, sid); });
     }
     auto* tr = f.add<FieldRow> ("Crossfade in", [get] { auto* sc = get(); return sc ? shortTime (sc->transition) : std::string(); });
     tr->slider (0.05, 5, true, [get] { auto* sc = get(); return sc ? sc->transition : 0.12; },
@@ -198,8 +197,7 @@ void spacePanel (InspectorView& v, Form& f, const Uuid& id) {
     };
     auto val = [get] (std::function<std::string (const Space&)> fn) -> Text { return [get, fn] { auto* sp = get(); return sp ? fn (*sp) : std::string(); }; };
 
-    auto* back = f.add<ListItemRow> ([] { return std::string ("Session"); }, nullptr, nullptr, [&s] { tl::select (s, Selection::none()); });
-    (void) back;
+    f.add<LinkRow> ([] { return std::string ("Session"); }, [&s] { tl::select (s, Selection::none()); }, [] { return Theme::secondary(); }, true);
     f.add<TitleRow> ([] { return std::string ("Space"); }, val ([] (const Space& x) { return x.name; }));
     auto* name = f.add<EditRow> ("Name", val ([] (const Space& x) { return x.name; }), [live] (const std::string& t) { live ([t] (Space& x) { x.name = t; }); });
     name->done = ender (s);
