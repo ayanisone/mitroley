@@ -115,9 +115,9 @@ std::optional<EffectKind> effectKind (const std::string& v) {
 }
 }
 
-Commands::Commands (Store& s) : store (s) {
-    s.setMonitor (s.project.format() == MixFormat::stereo ? MonitorMode::stereo : MonitorMode::spatial);
-}
+// The monitor stays as the user last picked it: the Mac's Player starts in Stereo and only setFormat or the user
+// changes it, so opening a 7.1.4 session does not switch the listening to Spatial.
+Commands::Commands (Store& s) : store (s) {}
 Commands::~Commands() = default;
 
 Path Commands::sessionsFolder() { return sessionsOverride.empty() ? documentsFolder() / "momolay" : sessionsOverride; }

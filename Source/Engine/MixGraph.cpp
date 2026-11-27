@@ -538,7 +538,10 @@ void MixGraph::processBlock (float* outL, float* outR, int n) {
 
     if (play) {
         position += n;
-        frame.store (position);
+        // A seek (or a new graph taking the clock) while this block rendered has already set the clock: leave it,
+        // or the old time would show for a block (the clock read the previous cut's time after switching cuts).
+        int64_t expect = pos;
+        frame.compare_exchange_strong (expect, position);
     }
 }
 
