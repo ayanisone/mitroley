@@ -46,7 +46,8 @@ bool CableSim::step (double dtd) {
         }
         b.v.x += ax * dt; b.v.y += ay * dt;
         b.p.x += b.v.x * dt; b.p.y += b.v.y * dt;
-        if (std::abs (b.v.x) + std::abs (b.v.y) > 1.5f || std::abs (rest.x - b.p.x) + std::abs (rest.y - b.p.y) > 0.4f) moving = true;
+        // Settled when slow and the forces on it balance: at rest, or held aside by a pointer that stays put.
+        if (std::abs (b.v.x) + std::abs (b.v.y) > 1.5f || std::abs (ax) + std::abs (ay) > 60) moving = true;
         ++it;
     }
     return moving;
