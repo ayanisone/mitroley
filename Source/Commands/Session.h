@@ -21,7 +21,7 @@ std::vector<Uuid> missingCues (const Project&);
 bool crossfade (Store&, const Uuid& clip, std::optional<double> length, std::optional<FadeShape> shape);
 /// Moves a track to `position` in the list (Project.moveTrack(_:to:) in TrackOrder.swift).
 void moveTrackTo (Project&, const Uuid&, int position);
-void setFormat (Store&, MixFormat, MonitorMode& monitor);
+void setFormat (Store&, MixFormat);
 void setLoop (Store&, double start, double end);
 void clearLoop (Store&);
 void importIR (Store&, const Path& source, const Uuid& space);

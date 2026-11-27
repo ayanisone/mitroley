@@ -132,10 +132,9 @@ void moveTrackTo (Project& p, const Uuid& id, int position) {
     tl::moveTrack (p, id, at >= from ? at + 1 : at, group);
 }
 
-void setFormat (Store& s, MixFormat f, MonitorMode& monitor) {
+void setFormat (Store& s, MixFormat f) {
     if (f != s.project.format()) s.mutate ([f] (Project& p) { p.mixFormat = f; });
-    monitor = f == MixFormat::stereo ? MonitorMode::stereo : MonitorMode::spatial;
-    s.engine().setMonitor (monitor);
+    s.setMonitor (f == MixFormat::stereo ? MonitorMode::stereo : MonitorMode::spatial);
 }
 
 void setLoop (Store& s, double start, double end) {

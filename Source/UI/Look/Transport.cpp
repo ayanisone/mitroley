@@ -166,7 +166,7 @@ TransportBar::TransportBar (Store& s) : GlassPanel (Kind::floating, Shape::capsu
     };
     Hints::attach (*format, "What this session is mixed for. You can still export every other format from it.");
 
-    monitor.onSelect = [this] (int i) { store.engine().setMonitor (i == 1 ? MonitorMode::spatial : MonitorMode::stereo); };
+    monitor.onSelect = [this] (int i) { store.setMonitor (i == 1 ? MonitorMode::spatial : MonitorMode::stereo); };
     Hints::attach (monitor, "Spatial renders object tracks around you. Best on headphones.");
 
     token = store.listen ([this] { refresh(); });
@@ -194,6 +194,7 @@ void TransportBar::refresh() {
     filmButton->setEnabled (hasVideo && ! store.filmOnly);
     filmVolume.setEnabled (hasVideo && ! store.filmOnly);
     mineFilm.setSelected (store.filmOnly ? 1 : 0);
+    monitor.setSelected (store.monitor == MonitorMode::spatial ? 1 : 0);
     filmVolume.setValue (store.project.videoVolume);
     filmButton->redraw();
     mineFilm.setEnabled (hasVideo);

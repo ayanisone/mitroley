@@ -14,6 +14,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <dpapi.h>
+#include <aclapi.h>
 #endif
 
 namespace mt::CommandTest {
@@ -79,6 +81,10 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     std::error_code ec;
     const Path work = std::filesystem::temp_directory_path() / pathFrom ("momolay-commandtest-" + newId().substr (0, 8));
     std::filesystem::create_directories (work, ec);
+    // The control server's file goes in the work folder, not %APPDATA% where the running app keeps its own.
+#ifdef _WIN32
+    _wputenv_s (L"MOMOLAY_CONTROL_FILE", (work / L"control.json").c_str());
+#endif
     const Path session = work / "Timeline test";
     std::filesystem::copy (source, session, std::filesystem::copy_options::recursive, ec);
     if (ec || ! std::filesystem::exists (session / "project.json")) { std::printf ("FAIL  no test session at %s\n", sessionArg.c_str()); return 1; }
@@ -280,8 +286,10 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     check ("import_video copies the film and finds its shots", imported.is_object() && imported["shots"].size() >= 2 && store.project.video
                && std::filesystem::exists (store.folder / "Video" / "cuts_a.mp4"),
            imported.is_object() ? std::to_string (imported["shots"].size()) + " shots, " + imported["duration"].dump() + " s" : err);
-    call (c, "import_revised_video", { { "path", utf8 (testdata / "cuts_b.mp4") } }, &err);
-    check ("import_revised_video says it is not here yet", startsWith (err, "Loading a revised cut is not available"));
+    auto revised = call (c, "import_revised_video", { { "path", utf8 (testdata / "cuts_b.mp4") } }, &err);
+    check ("import_revised_video conforms into a new session", revised.is_object() && revised["to_sound"].is_array()
+               && std::filesystem::exists (pathFrom (revised.value ("folder", "")) / "project.json") && store.project.previousVersion.has_value(),
+           revised.is_object() ? revised.value ("summary", std::string()) : err);
 
     // 13. Rendering: check, measure, export (back on the test session)
     store.open (session);
@@ -397,8 +405,38 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
         auto raw = net::fileBytes (work / "keys.json");
         Secrets::reload();
         auto back = Secrets::get (Secrets::Key::elevenLabs);
+        bool userOnly = true, legacy = true;
+#ifdef _WIN32
+        // Only this account may open the file: a protected DACL with one entry.
+        {
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR sd = nullptr;
+            userOnly = GetNamedSecurityInfoW ((work / L"keys.json").c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &sd) == ERROR_SUCCESS
+                       && dacl && dacl->AceCount == 1;
+            SECURITY_DESCRIPTOR_CONTROL ctl = 0;
+            DWORD rev = 0;
+            if (sd && GetSecurityDescriptorControl (sd, &ctl, &rev)) userOnly = userOnly && (ctl & SE_DACL_PROTECTED);
+            if (sd) LocalFree (sd);
+        }
+        // An older file, each value sealed on its own (the first Settings sheet), still reads.
+        {
+            const char* extra = "momolay keys";
+            DATA_BLOB in { (DWORD) strlen (fakeKey), (BYTE*) fakeKey }, ent { (DWORD) strlen (extra), (BYTE*) extra }, out {};
+            legacy = CryptProtectData (&in, L"momolay", &ent, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
+            if (legacy) {
+                Secrets::fileOverride = work / "keys-old.json";
+                writeTextAtomic (Secrets::fileOverride, Json { { "anthropic", base64Encode (out.pbData, out.cbData) } }.dump());
+                LocalFree (out.pbData);
+                Secrets::reload();
+                legacy = Secrets::get (Secrets::Key::anthropic) == std::string (fakeKey);
+                Secrets::fileOverride = work / "keys.json";
+                Secrets::reload();
+            }
+        }
+#endif
         check ("keys are saved encrypted and read back", wrote && raw && raw->find (fakeKey) == std::string::npos && back == std::string (fakeKey)
-                   && Secrets::hint (Secrets::Key::elevenLabs) == std::string ("Saved key ends in -000 (35 characters)."));
+                   && Secrets::hint (Secrets::Key::elevenLabs) == std::string ("Saved key ends in -000 (35 characters).") && userOnly && legacy,
+               std::string (userOnly ? "" : "the file is not user-only; ") + (legacy ? "" : "an older file does not read"));
         check ("key shape problems", Secrets::problem ("abc") == std::string ("That looks too short to be an API key (3 characters).")
                    && Secrets::problem ("sk-ant-1234567890 1234567890").value_or ("").find ("1 character") != std::string::npos);
         Secrets::fileOverride.clear();
@@ -446,6 +484,9 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     Secrets::useOverride = false;
     store.open (session);   // leaves nothing pending on the work folder
     std::filesystem::remove_all (work, ec);
+#ifdef _WIN32
+    _wputenv_s (L"MOMOLAY_CONTROL_FILE", L"");
+#endif
     std::printf ("%d passed, %d failed\n%s\n", passes, failures, failures == 0 ? "ALL PASSED" : "FAILED");
     return failures == 0 ? 0 : 1;
 }

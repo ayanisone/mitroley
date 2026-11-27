@@ -326,6 +326,7 @@ bool TimelineView::handleKey (const visage::KeyEvent& e) {
             // A tap lands a little after the eye sees the foot: pull it back by a typical reaction lag.
             sh->taps.push_back (std::max (0.0, s.playhead() - (s.engine().isPlaying() ? 0.07 : 0)));
             lanes->redraw();
+            s.changed();   // the inspector counts the marks
             return true;
         case K::Comma: if (s.selection.kind == Selection::Kind::none) return false; nudge (s, -1); return true;
         case K::Period: if (s.selection.kind == Selection::Kind::none) return false; nudge (s, 1); return true;

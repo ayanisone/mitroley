@@ -1,5 +1,6 @@
 #include "ClaudePanel.h"
 #include "Services/Secrets.h"
+#include "Commands/InspectorHooks.h"
 #include <visage/windowing.h>
 #include <visage/widgets.h>
 
@@ -532,9 +533,11 @@ ClaudeHost::ClaudeHost (Store& s) : store (s) {
         return out;
     };
     server = std::make_unique<ControlServer> (agentList->commands);
+    connectInspectorHooks (*agentList);
 }
 
 ClaudeHost::~ClaudeHost() {
+    disconnectInspectorHooks();
     server.reset();
     cmd::post = nullptr;
     ElevenLabs::setting = nullptr;

@@ -11,7 +11,11 @@
 
 namespace mt {
 
-Path ControlServer::infoFile() { return appDataFolder() / "control.json"; }
+Path ControlServer::infoFile() {
+    // MOMOLAY_CONTROL_FILE puts it elsewhere: the offline checks use a temporary one, so they never touch the app's.
+    if (auto e = envVar ("MOMOLAY_CONTROL_FILE"); ! e.empty()) return pathFrom (e);
+    return appDataFolder() / "control.json";
+}
 
 ControlServer::ControlServer (Commands& c) : commands (c) {
     uint8_t bytes[24] {};

@@ -35,7 +35,7 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | --- | ---: | --- | --- |
 | Model.swift | 747 | Source/Model/Model.h, Model.cpp, ModelJSON.cpp | done |
 | Effects.swift (rack types) | 139 | Model | done (UI part with the master panel) |
-| Store.swift | 948 | Source/Store.*, UI/Wiring.cpp | partial: state, undo, open/save with plug-in states captured, loop and film-only; editing commands live with each view |
+| Store.swift | 948 | Source/Store.*, UI/Wiring.cpp | partial: state, undo, open/save with plug-in states captured, loop, film-only and the monitor (stereo/spatial, shared by the transport and set_monitor); editing commands live with each view |
 | Themes.swift | 221 | Source/UI/Theme.*, UI/Look (Pictures, ThemePicker, HintBox, Glass) | done (backdrop pictures built into the exe, own picture per theme in %APPDATA%\momolay\Backdrops) |
 | DesignSystem.swift | 473 | Source/UI/Theme.*, UI/Look (Look, Controls, Glass, Icons) | partial: buttons, chips, segmented pill, slider, knob, glass, hints done; TimeEntry, LengthChoice, QuietField/Editor and "Type a Value" not yet |
 | MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine (MixGraph, LiveEngine on miniaudio), Source/DSP/AudioCache | done (no node rebind on cut switch: the graph is rebuilt) |
@@ -43,17 +43,17 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Exporter.swift | 563 | Source/Engine/Exporter, Mux (FFmpeg) | done |
 | Plugins.swift, SoundPresets.swift | 428 | Source/Engine/Plugins, Vst3Host | done (no plug-in windows yet) |
 | SelfTest.swift | 568 | Source/SelfTest.cpp | done: every check, plus movie export and the live device |
-| Library.swift | 847 | measuring, search and index in Source/DSP/Library; browser UI not started | partial |
+| Library.swift | 847 | Source/DSP/Library (measuring, search, index), Source/UI/Library/LibraryView (browser down the left, Ctrl+Alt+L, and docked under the timeline) | done: click plays, double-click places, drag onto a track |
 | Flag.swift, GlassScroller.swift, MainView.swift | 1053 | Source/UI/Look (Backdrop, Scroller, PicturePane, Transport, ToolStrip, Dock), MainWindow | done, except the voice agent strip, crash bar, splash and the cues-to-generate button |
 | TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline (mounted in the window) | partial: drawing, editing, scrolling, zoom done; hints, library drops, stems and download menus to come |
 | Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | done: console, cards, cables, panels, master panel on the live loudness meter; mounted in the dock |
-| Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | Settings and Export sheets in Source/UI/Sheets (keys in %APPDATA%\momolay\keys.json under DPAPI) | partial: Settings (no voice helper section, no ElevenLabs key check), Export; inspector not started |
+| Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | Source/UI/Inspector, Source/StoreEdits (edits and the hooks into the commands layer, Source/Commands/InspectorHooks); Settings and Export sheets in Source/UI/Sheets | partial: session, clip, track, scene, space and group panels; Settings (no voice helper section, no ElevenLabs key check), Export. Recompose, Split into Stems on a clip and Fill Ambience still say they are not ready |
 | RoomView.swift | 679 | Source/UI/Sheets/RoomWindow (own window, Ctrl+R or the cube in the toolbar) | done: room drawn on the canvas with its own perspective camera (no SceneKit); strip columns and meter height are not draggable yet |
-| Commands.swift, Tools/MCP (`foley-mcp`), ControlServer.swift | 1174 | Source/Commands (Commands, Tools, Session, Frames, ControlServer), Source/Mcp (`momolay-mcp`), docs/MCP.md | done: all 39 tools, checked offline with `--commandtest`; `import_revised_video` waits for Conform; debug_* tools are Mac only |
+| Commands.swift, Tools/MCP (`foley-mcp`), ControlServer.swift | 1174 | Source/Commands (Commands, Tools, Session, Frames, ControlServer), Source/Mcp (`momolay-mcp`), docs/MCP.md | done: all 39 tools, checked offline with `--commandtest`; `import_revised_video` runs the conform (UI/Sheets/Versions); debug_* tools are Mac only |
 | ClaudeAgent.swift, VoiceAgent.swift, VoiceControl.swift, Dictation.swift | 1373 | Source/Commands/Agent, Source/UI/Claude (panel in the side slot, Ctrl+K) | partial: agents (up to four), panel, undo done; agent rename, file drop and dictation not yet (TODO: Windows.Media.SpeechRecognition); VoiceAgent and VoiceControl not started |
-| Services.swift (ElevenLabs, Anthropic), Voice.swift, Dubbing.swift | 881 | Source/Services (Http on WinHTTP, Secrets on DPAPI, ElevenLabs), Source/Commands/Session | done (logic): requests checked offline, never sent; Voice-over inspector section and Dub sheet (UI) not yet |
+| Services.swift (ElevenLabs, Anthropic), Voice.swift, Dubbing.swift | 881 | Source/Services (Http on WinHTTP, Secrets: %APPDATA%\momolay\keys.json sealed whole with DPAPI, user-only ACL, ElevenLabs), Source/Commands/Session | done (logic): requests checked offline, never sent; Voice-over inspector section and Dub sheet (UI) not yet |
 | Conform.swift (revised cut), VideoAnalysis.swift | 467 | Source/DSP/Conform, VideoAnalysis, ConformTool (--cuts, --conform); UI/Sheets/Versions (Ctrl+Shift+I, A/B/C switch by the transport) | done: cuts, conform and the cut chain; frame grabs, strips and the filmstrip helpers belong to the Claude tools |
-| Sessions.swift, Store+More.swift | 745 | | partial (open/save) |
+| Sessions.swift, Store+More.swift | 745 | Source/UI/Sessions, FileMenu (Ctrl+N, O, S, Shift+S, I), Source/Commands/Session | partial: new, open, recent, save as, import video and sound, the film's own sound; Store+More's generation helpers live in Commands/Session |
 | FoleyApp.swift (menus, commands, launch) | 415 | Source/Main.cpp | partial |
 | License.swift | 40 | Source/Engine/License (Ed25519 check, no secret key) | checker kept, no gate (per handover) |
 | ZoomPreview.swift | 275 | | not needed: the timeline already draws in one pass on the canvas, so a pinch never lays out views |

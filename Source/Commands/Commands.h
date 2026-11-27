@@ -61,7 +61,6 @@ public:
     static std::optional<std::map<std::string, double>> measure (const Path&);
 
     /// What monitoring is set to (the engine does not report it back).
-    MonitorMode monitor = MonitorMode::spatial;
     /// Where new sessions go: Documents\momolay.
     static Path sessionsFolder();
     static inline Path sessionsOverride;    // the offline checks make sessions elsewhere

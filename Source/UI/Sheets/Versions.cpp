@@ -77,6 +77,64 @@ void findShots (Store& s) {
     }).detach();
 }
 
+std::string conform (const Project& project, const Path& folder, const Path& oldVideo, const Path& source, Path& dest, Conform::Report& report) {
+    try {
+        auto info = VideoAnalysis::info (source);
+        if (! info) throw std::runtime_error ("That file has no video track.");
+        std::vector<Conform::Frame> oldFrames, newFrames;
+        std::thread other ([&] { oldFrames = Conform::frames (oldVideo); });
+        newFrames = Conform::frames (source);
+        other.join();
+        if (oldFrames.empty() || newFrames.empty()) throw std::runtime_error ("One of the two videos could not be read.");
+        auto oldShots = Conform::shots (oldFrames, project.duration), newShots = Conform::shots (newFrames, info->duration);
+        auto m = Conform::match (oldFrames, newFrames, oldShots, newShots);
+
+        // The new cut gets its own session next to this one; audio files are shared, not copied.
+        const auto parent = folder.parent_path();
+        const auto ext = utf8 (folder.extension());
+        std::string base = utf8 (folder.stem()), stem = base;
+        int n = 2;
+        std::smatch sm;
+        static const std::regex ver (R"( v(\d+)$)");
+        if (std::regex_search (base, sm, ver)) { stem = base.substr (0, (size_t) sm.position (0)); n = std::stoi (sm[1].str()) + 1; }
+        auto named = [&] (int k) { return parent / pathFrom (stem + " v" + std::to_string (k) + ext); };
+        dest = named (n);
+        while (std::filesystem::exists (dest)) dest = named (++n);
+        std::filesystem::create_directories (dest / "Video");
+        std::filesystem::create_directories (dest / "Audio");
+        std::error_code ec;
+        if (std::filesystem::exists (folder / "Audio"))
+            for (auto& f : std::filesystem::directory_iterator (folder / "Audio", ec)) {
+                const auto to = dest / "Audio" / f.path().filename();
+                std::error_code e2;
+                std::filesystem::create_hard_link (f.path(), to, e2);
+                if (e2) std::filesystem::copy_file (f.path(), to, std::filesystem::copy_options::skip_existing, e2);
+            }
+        const auto video = dest / "Video" / source.filename();
+        std::filesystem::copy_file (source, video, std::filesystem::copy_options::overwrite_existing);
+        info->path = "Video/" + utf8 (source.filename());
+
+        auto [p, rep] = Conform::apply (project, *info, m.segments, m.ranges, m.report);
+        report = rep;
+        p.name = stem + " v" + std::to_string (n);
+        p.previousVersion = utf8 (folder);
+        p.nextVersion.reset();
+        std::string why;
+        if (! saveProject (p, dest, &why)) throw std::runtime_error (why.empty() ? "The new session could not be written." : why);
+    } catch (const std::exception& e) { return e.what(); }
+    return {};
+}
+
+void opened (Store& s, const std::string& error, const Path& dest) {
+    s.busy.clear();
+    if (! error.empty()) { s.say (error, true); s.changed(); return; }
+    s.mutate ([&] (Project& q) { q.nextVersion = utf8 (dest); }, false);
+    s.save();
+    s.open (dest);
+    s.say (s.project.revision ? s.project.revision->summary : std::string ("Revised cut loaded."));
+    s.changed();
+}
+
 void importRevision (Store& s, const Path& source) {
     const Path oldVideo = videoOf (s);
     if (oldVideo.empty() || s.folder.empty()) {
@@ -91,63 +149,28 @@ void importRevision (Store& s, const Path& source) {
     const Path folder = s.folder;
     Store* st = &s;
     std::thread ([st, project, folder, oldVideo, source] {
-        std::string error;
         Path dest;
         Conform::Report report;
-        try {
-            auto info = VideoAnalysis::info (source);
-            if (! info) throw std::runtime_error ("That file has no video track.");
-            std::vector<Conform::Frame> oldFrames, newFrames;
-            std::thread other ([&] { oldFrames = Conform::frames (oldVideo); });
-            newFrames = Conform::frames (source);
-            other.join();
-            if (oldFrames.empty() || newFrames.empty()) throw std::runtime_error ("One of the two videos could not be read.");
-            auto oldShots = Conform::shots (oldFrames, project.duration), newShots = Conform::shots (newFrames, info->duration);
-            auto m = Conform::match (oldFrames, newFrames, oldShots, newShots);
-
-            // The new cut gets its own session next to this one; audio files are shared, not copied.
-            const auto parent = folder.parent_path();
-            const auto ext = utf8 (folder.extension());
-            std::string base = utf8 (folder.stem()), stem = base;
-            int n = 2;
-            std::smatch sm;
-            static const std::regex ver (R"( v(\d+)$)");
-            if (std::regex_search (base, sm, ver)) { stem = base.substr (0, (size_t) sm.position (0)); n = std::stoi (sm[1].str()) + 1; }
-            auto named = [&] (int k) { return parent / pathFrom (stem + " v" + std::to_string (k) + ext); };
-            dest = named (n);
-            while (std::filesystem::exists (dest)) dest = named (++n);
-            std::filesystem::create_directories (dest / "Video");
-            std::filesystem::create_directories (dest / "Audio");
-            std::error_code ec;
-            if (std::filesystem::exists (folder / "Audio"))
-                for (auto& f : std::filesystem::directory_iterator (folder / "Audio", ec)) {
-                    const auto to = dest / "Audio" / f.path().filename();
-                    std::error_code e2;
-                    std::filesystem::create_hard_link (f.path(), to, e2);
-                    if (e2) std::filesystem::copy_file (f.path(), to, std::filesystem::copy_options::skip_existing, e2);
-                }
-            const auto video = dest / "Video" / source.filename();
-            std::filesystem::copy_file (source, video, std::filesystem::copy_options::overwrite_existing);
-            info->path = "Video/" + utf8 (source.filename());
-
-            auto [p, rep] = Conform::apply (project, *info, m.segments, m.ranges, m.report);
-            report = rep;
-            p.name = stem + " v" + std::to_string (n);
-            p.previousVersion = utf8 (folder);
-            p.nextVersion.reset();
-            std::string why;
-            if (! saveProject (p, dest, &why)) throw std::runtime_error (why.empty() ? "The new session could not be written." : why);
-        } catch (const std::exception& e) { error = e.what(); }
-        visage::runOnEventThread ([st, error, dest, report] {
-            st->busy.clear();
-            if (! error.empty()) { st->say (error, true); return; }
-            st->mutate ([&] (Project& q) { q.nextVersion = utf8 (dest); }, false);
-            st->save();
-            st->open (dest);
-            st->say (st->project.revision ? st->project.revision->summary : std::string ("Revised cut loaded."));
-            st->changed();
-        });
+        const auto error = conform (project, folder, oldVideo, source, dest, report);
+        visage::runOnEventThread ([st, error, dest] { opened (*st, error, dest); });
     }).detach();
+}
+
+std::string importRevisionNow (Store& s, const Path& source, const std::function<void (const std::function<void()>&)>& onUi) {
+    Path oldVideo, folder;
+    Project project;
+    onUi ([&] {
+        oldVideo = videoOf (s);
+        folder = s.folder;
+        project = s.project;
+        if (! oldVideo.empty() && ! folder.empty()) { s.busy = "Comparing the two cuts"; s.save(); s.changed(); }
+    });
+    if (oldVideo.empty() || folder.empty()) return "Open a session with its film first; then a revised cut can be compared with it.";
+    Path dest;
+    Conform::Report report;
+    const auto error = conform (project, folder, oldVideo, source, dest, report);
+    onUi ([&] { opened (s, error, dest); });
+    return error;
 }
 
 void chooseRevision (Store& s) {

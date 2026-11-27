@@ -14,6 +14,8 @@ names) with the app, for example in an About box and a `licenses` folder beside 
 | [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) 3.8.1 (build 84; pluginterfaces, public.sdk hosting helpers only; in use) | Hosting VST3 plug-ins (Source/Engine/Vst3Host.cpp) | MIT | Keep the notice; the VST name and logo have their own trademark rules |
 | [TweetNaCl](https://tweetnacl.cr.yp.to) | Ed25519 check of the serial number (Source/Engine/License.cpp, adapted) | Public domain | Nothing |
 
+System parts, not shipped by us: WinHTTP, DPAPI (crypt32) and Winsock for the web services and the control server, and Windows' own `tar.exe` for unpacking stems.
+
 Not used: JUCE (AGPLv3, or a paid licence above $20,000 a year in revenue).
 
 ## FFmpeg

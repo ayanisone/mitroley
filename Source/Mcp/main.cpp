@@ -20,7 +20,8 @@ namespace {
 struct BridgeError { std::string message; };
 
 std::optional<std::pair<int, std::string>> control() {
-    auto text = readText (appDataFolder() / "control.json");
+    auto e = envVar ("MOMOLAY_CONTROL_FILE");   // set by the offline checks
+    auto text = readText (e.empty() ? appDataFolder() / "control.json" : pathFrom (e));
     if (! text) return {};
     try {
         auto j = Json::parse (*text);

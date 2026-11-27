@@ -60,6 +60,10 @@ public:
     bool loop = false, filmOnly = false;
     void setLoop (bool);
     void setFilmOnly (bool);
+    /// What the engine renders to: stereo, or spatial (the transport's Stereo/Spatial pill, set_monitor). Change it
+    /// with setMonitor, which tells the engine.
+    MonitorMode monitor = MonitorMode::stereo;
+    void setMonitor (MonitorMode);
 
     // Undo
     bool canUndo() const { return ! undoStack.empty(); }

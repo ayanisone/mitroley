@@ -14,6 +14,9 @@ std::vector<Path> list (const Store&);
 void switchTo (Store&, const Path&);
 /// Compares a revised cut with this session's film and opens the new session made for it. Runs in the background.
 void importRevision (Store&, const Path& video);
+/// The same, on the calling thread (a command's worker): `onUi` runs the store's parts on the interface thread.
+/// Returns what went wrong, or nothing; on success the new session is open.
+std::string importRevisionNow (Store&, const Path& video, const std::function<void (const std::function<void()>&)>& onUi);
 /// Asks for the revised cut with the system's dialog, then imports it.
 void chooseRevision (Store&);
 /// Finds the shots of the session's film and makes them its scenes, if it has none yet. Runs in the background.

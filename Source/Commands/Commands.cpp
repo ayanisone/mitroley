@@ -8,6 +8,7 @@
 #include "Engine/Plugins.h"
 #include "UI/Mixer/MixerActions.h"
 #include "UI/Timeline/TimelineEdits.h"
+#include "UI/Sheets/Versions.h"
 #include <future>
 
 namespace mt {
@@ -115,7 +116,7 @@ std::optional<EffectKind> effectKind (const std::string& v) {
 }
 
 Commands::Commands (Store& s) : store (s) {
-    monitor = s.project.format() == MixFormat::stereo ? MonitorMode::stereo : MonitorMode::spatial;
+    s.setMonitor (s.project.format() == MixFormat::stereo ? MonitorMode::stereo : MonitorMode::spatial);
 }
 Commands::~Commands() = default;
 
@@ -254,9 +255,24 @@ CommandResult Commands::call (const std::string& name, const Json& a) {
         });
         return out;
     }
-    if (name == "import_revised_video")
-        // Conform.swift (matching two cuts shot by shot) is not ported yet.
-        throw CommandError ("Loading a revised cut is not available in momolay on Windows yet. Open the new cut as its own session with new_session and import_video.");
+    if (name == "import_revised_video") {
+        // Conform.swift: the two cuts matched shot by shot, a new session for the new cut with every sound moved.
+        auto path = str (a, "path");
+        if (! path || ! std::filesystem::exists (pathFrom (*path))) throw CommandError ("No video at that path.");
+        auto why = Versions::importRevisionNow (store, pathFrom (*path), [] (const std::function<void()>& f) { onUi (f); });
+        if (! why.empty()) throw CommandError (why);
+        Json out { { "ok", true } };
+        onUi ([&] {
+            out["folder"] = utf8 (store.folder);
+            Json todo = Json::array();
+            if (auto& r = store.project.revision) {
+                out["summary"] = r->summary;
+                for (auto& x : r->ranges) todo.push_back ({ { "start", x.start }, { "end", x.end }, { "kind", x.kind } });
+            }
+            out["to_sound"] = todo;
+        });
+        return { out };
+    }
     if (name == "place_steps") {
         Uuid track;
         std::optional<Uuid> source;
@@ -622,14 +638,13 @@ CommandResult Commands::quick (const std::string& name, const Json& a) {
         if (f) {
             auto format = mixFormatFrom (*f);
             if (! format) throw CommandError ("format must be 7.1.4, 5.1, binaural or stereo.");
-            ops::setFormat (store, *format, monitor);
+            ops::setFormat (store, *format);
         }
         if (mode) {
             if (*mode != "stereo" && *mode != "spatial") throw CommandError ("mode must be stereo or spatial.");
-            monitor = *mode == "stereo" ? MonitorMode::stereo : MonitorMode::spatial;
-            store.engine().setMonitor (monitor);
+            store.setMonitor (*mode == "stereo" ? MonitorMode::stereo : MonitorMode::spatial);
         }
-        return { { { "ok", true }, { "format", toString (store.project.format()) }, { "monitor", monitor == MonitorMode::stereo ? "stereo" : "spatial" } } };
+        return { { { "ok", true }, { "format", toString (store.project.format()) }, { "monitor", store.monitor == MonitorMode::stereo ? "stereo" : "spatial" } } };
     }
     if (name == "set_preset") {
         int ti = trackIndex (a);
@@ -1067,7 +1082,7 @@ Json Commands::describe() {
     if (auto l = p.loopRange()) loop = { { "start", r (l->lo) }, { "end", r (l->hi) } };
     Json d = { { "name", p.name }, { "folder", utf8 (store.folder) }, { "duration", r (p.duration) }, { "fps", number (p.fps) },
                { "storyboard", p.storyboard }, { "storyboard_files", p.storyboardFiles }, { "spaces", spaces }, { "scenes", scenes }, { "tracks", tracks },
-               { "monitor", monitor == MonitorMode::stereo ? "stereo" : "spatial" }, { "mix_format", toString (p.format()) }, { "master", masterJSON (p) },
+               { "monitor", store.monitor == MonitorMode::stereo ? "stereo" : "spatial" }, { "mix_format", toString (p.format()) }, { "master", masterJSON (p) },
                { "loop", loop }, { "playhead", r (store.playhead()) },
                { "elevenlabs_key_set", Secrets::has (Secrets::Key::elevenLabs) }, { "cues_without_sound", ops::missingCues (p).size() } };
     if (p.groups) d["groups"] = groupsJSON();

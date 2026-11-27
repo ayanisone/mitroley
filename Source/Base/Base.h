@@ -64,6 +64,8 @@ bool readBytes (const Path&, std::vector<uint8_t>& out);
 /// Where momolay keeps its settings, library index and caches (%APPDATA%\momolay on Windows,
 /// ~/Library/Application Support/momolay on the Mac).
 Path appDataFolder();
+/// An environment variable as UTF-8, empty when unset.
+std::string envVar (const char* name);
 Path documentsFolder();
 
 // MARK: Base64 (plug-in states travel as base64 in project.json, as Swift encodes Data)

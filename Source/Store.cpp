@@ -145,6 +145,13 @@ void Store::setLoop (bool on) {
     changed();
 }
 
+void Store::setMonitor (MonitorMode m) {
+    if (monitor == m) return;
+    monitor = m;
+    engineImpl->setMonitor (m);
+    changed();
+}
+
 void Store::setFilmOnly (bool on) {
     if (filmOnly == on) return;
     filmOnly = on;

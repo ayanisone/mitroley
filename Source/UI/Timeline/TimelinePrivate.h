@@ -4,6 +4,7 @@
 
 #include "TimelineDraw.h"
 #include "TimelineMedia.h"
+#include "StoreEdits.h"
 
 namespace mt::tl {
 
@@ -20,9 +21,10 @@ struct Shared {
     /// A sound file dragged in from outside: the track, the time and the length of what would land.
     struct Drop { Uuid track; double at = 0, length = 0; };
     std::optional<Drop> fileDrop;
-    /// Footfalls being tapped in with T, on one track (Store.taps on the Mac).
-    std::vector<double> taps;
-    std::optional<Uuid> tapTrack;
+    /// Footfalls being tapped in with T, on one track (Store.taps on the Mac). The same marks the inspector's
+    /// Footsteps section reads and places (edits::Hooks).
+    std::vector<double>& taps = edits::Hooks::taps;
+    std::optional<Uuid>& tapTrack = edits::Hooks::tapTrack;
 
     std::function<void()> redrawAll;
     /// Scrolls to an offset (clamped), at once.

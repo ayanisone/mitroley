@@ -121,6 +121,21 @@ static Path knownFolder ([[maybe_unused]] int which) {
 }
 
 Path appDataFolder() { return knownFolder (0) / "momolay"; }
+
+std::string envVar (const char* name) {
+#ifdef _WIN32
+    std::wstring w (name, name + strlen (name));
+    wchar_t* v = nullptr;
+    size_t n = 0;
+    if (_wdupenv_s (&v, &n, w.c_str()) != 0 || ! v) return {};
+    std::string out = utf8 (std::filesystem::path (v));
+    free (v);
+    return out;
+#else
+    const char* v = getenv (name);
+    return v ? v : "";
+#endif
+}
 Path documentsFolder() { return knownFolder (1); }
 
 static const char* b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
