@@ -1,4 +1,14 @@
 #include "Controls.h"
+#include "UI/Platform.h"
+#include <cstring>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+static void MessageBeep (unsigned) {}
+#endif
 
 namespace mt {
 
@@ -278,10 +288,13 @@ void Slide::showBubble() {
 void Slide::mouseDown (const visage::MouseEvent& e) {
     if (! enabled) return;
     if (e.shouldTriggerPopup()) {
-        if (! reset) return;
         visage::PopupMenu m;
-        m.addOption (1, "Reset");
-        m.onSelection() = [this] (int) { if (onBegin) onBegin(); if (onChange) onChange (*reset); if (onEnd) onEnd(); };
+        m.addOption (1, "Type a Value\xe2\x80\xa6");
+        if (reset) m.addOption (2, "Reset");
+        m.onSelection() = [this] (int id) {
+            if (id == 1) { visage::runOnEventThread ([this] { typeValue(); }); return; }
+            if (onBegin) onBegin(); if (onChange) onChange (*reset); if (onEnd) onEnd();
+        };
         m.show (this);
         return;
     }
@@ -317,6 +330,34 @@ void Slide::mouseUp (const visage::MouseEvent&) {
     clock.kick();
     ValueBubble::hide (*this);
     if (onEnd) onEnd();
+}
+
+// Right-click > Type a Value (DesignSystem.swift typeValue): sliders that run from 0 to 1 or -1 to 1 are typed as
+// percent, since that is how they read; "L 30" and "R 30" work for a pan.
+void Slide::typeValue() {
+    const bool percent = range.lo >= -1 && range.hi <= 1;
+    const double k = percent ? 100.0 : 1.0;
+    auto tidy = [] (double v) { return v == std::round (v) ? fmt ("%.0f", v) : fmt ("%.2f", v); };
+    auto text = Platform::askText ("Type a value", "Between " + tidy (range.lo * k) + " and " + tidy (range.hi * k)
+                                   + (percent ? " (percent)." : ".") + " A minus sign is fine.", tidy (value * k));
+    if (! text) return;
+    std::string s;
+    for (char c : *text) s += c == ',' ? '.' : (char) std::tolower ((unsigned char) c);
+    if (auto p = s.find ("\xe2\x88\x92"); p != std::string::npos) s.replace (p, 3, "-");
+    double sign = 1;
+    if (! s.empty() && s[0] == 'l') { sign = -1; s.erase (0, 1); } else if (! s.empty() && s[0] == 'r') s.erase (0, 1);
+    std::string digits;
+    for (char c : s) if (std::strchr ("0123456789.-+", c)) digits += c;
+    char* end = nullptr;
+    const double typed = std::strtod (digits.c_str(), &end);
+    if (digits.empty() || end == digits.c_str()) { MessageBeep (0); return; }
+    const double v = std::clamp (sign * typed / k, range.lo, range.hi);
+    if (onBegin) onBegin();
+    if (onChange) onChange (v);
+    if (onEnd) onEnd();
+    // Shown at once, as a drag would; the row's reading beside it too.
+    setValue (v);
+    if (auto* p = parent()) p->redraw();
 }
 
 // MARK: - Knob
