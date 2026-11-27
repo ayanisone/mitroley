@@ -4,12 +4,9 @@
 #include "UI/Mixer/MixerView.h"
 #include "UI/Timeline/TimelineEdits.h"
 #include "UI/Wiring.h"
-<<<<<<< HEAD
 #include "UI/FileMenu.h"
 #include "UI/Library/LibraryView.h"
-=======
 #include "UI/Inspector/Inspector.h"
->>>>>>> momolay/inspector
 
 #ifdef _WIN32
 #include <windows.h>
