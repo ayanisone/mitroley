@@ -260,6 +260,24 @@ public:
     }
 };
 
+/// The microphone button (Panels.swift): a disc that turns red while listening.
+class ClaudePanel::Mic : public Pressable {
+public:
+    bool listening = false;
+    void draw (visage::Canvas& c) override {
+        const float k = scale(), d = std::min (width(), height()) * k, x = (width() - d) / 2, y = (height() - d) / 2;
+        c.setColor (listening ? vc (Theme::danger()) : white (hover ? 0.11f : 0.07f));
+        c.circle (x, y, d);
+        const auto ink = listening ? white (1) : vc (Theme::secondary());
+        c.setColor (ink);
+        const float cx = x + d / 2, cy = y + d / 2;
+        // A capsule on a stand.
+        c.roundedRectangle (cx - 3, cy - 7, 6, 10, 3);
+        c.arc (cx - 6, cy - 6.5f, 12, 1.4f, 3.14159f, 3.14159f, true);
+        c.segment (cx, cy + 5.5f, cx, cy + 8, 1.4f, true);
+    }
+};
+
 // MARK: - The panel
 
 ClaudePanel::ClaudePanel (Store& s, Agents& a) : store (s), agents (a) {
@@ -286,6 +304,10 @@ ClaudePanel::ClaudePanel (Store& s, Agents& a) : store (s), agents (a) {
         return true;
     };
     addChild (editor.get());
+    mic = std::make_unique<Mic>();
+    mic->onClick = [this] { dictate(); };
+    addChild (mic.get());
+    Hints::attach (*mic, "Speak instead of typing. Windows' own speech recognition writes what you say into the box.");
 
     for (auto* b : { &clear, &effort, &attachButton, &stop }) addChild (b);
     addChild (&plus);
@@ -306,6 +328,17 @@ ClaudePanel::ClaudePanel (Store& s, Agents& a) : store (s), agents (a) {
     attachButton.onClick = [this] { attach(); };
     Hints::attach (attachButton, "Attach files for Claude to read: notes, a brief, a script, pictures, a PDF.");
 
+    addChild (&dropMark);
+    dropMark.setIgnoresMouseEvents (true, false);
+    dropMark.setVisible (false);
+    dropMark.onDraw() += [this] (visage::Canvas& c) {
+        const float W = dropMark.width(), H = dropMark.height();
+        c.setColor (vc (Theme::accent().opacity (0.08)));
+        c.roundedRectangle (8, 8, W - 16, H - 16, 12);
+        c.setColor (vc (Theme::accent()));
+        c.roundedRectangleBorder (8, 8, W - 16, H - 16, 12, 2);
+        drawText (c, "Drop to attach", 13, true, vc (Theme::accent()), 0, 0, W, H, visage::Font::kCenter);
+    };
     // Agents work on their own threads: their news is drawn on the interface thread.
     auto life = alive;
     agents.onChange = [this, life] { visage::runOnEventThread ([this, life] { if (*life) refresh(); }); };
@@ -315,6 +348,7 @@ ClaudePanel::ClaudePanel (Store& s, Agents& a) : store (s), agents (a) {
 
 ClaudePanel::~ClaudePanel() {
     *alive = false;
+    dictation.stop();
     agents.onChange = nullptr;
     store.unlisten (token);
 }
@@ -335,6 +369,7 @@ void ClaudePanel::send (const std::string& raw) {
     auto e = store.settings().string ("claudeEffort", "high");
     agent.effort = e == "low" || e == "medium" || e == "high" ? e : "high";
     agent.defaultModel = store.settings().string ("claudeModel", "claude-opus-5-5");
+    dictation.stop();
     auto with = files;
     editor->setText (visage::String (""));
     files.clear();
@@ -362,10 +397,60 @@ void ClaudePanel::attach() {
     const wchar_t* p = buffer.data() + wcslen (buffer.data()) + 1;
     if (! *p) picked.push_back (dir);
     for (; *p; p += wcslen (p) + 1) picked.push_back (dir / p);
-    for (auto& f : picked)
-        if (std::filesystem::is_regular_file (f) && std::find (files.begin(), files.end(), f) == files.end() && files.size() < 12) files.push_back (f);
+    for (auto& f : picked) add (f);
     refresh();
 #endif
+}
+
+void ClaudePanel::add (const Path& f) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file (f, ec) && std::find (files.begin(), files.end(), f) == files.end() && files.size() < 12) files.push_back (f);
+}
+
+void ClaudePanel::dropFiles (const std::vector<std::string>& paths) {
+    showDrop (false);
+    for (auto& p : paths) add (pathFrom (p));
+    refresh();
+}
+
+void ClaudePanel::rename (int index) {
+    if (index < 0 || index >= (int) tabs.size()) return;
+    finishRename (false);
+    renaming = index;
+    renameBox = std::make_unique<visage::TextEditor>();
+    renameBox->setFont (uiFont (11.5f));
+    renameBox->setBackgroundRounding (13);
+    renameBox->setMargin (10, 0);
+    renameBox->setJustification (visage::Font::kLeft);
+    renameBox->setMaxCharacters (18);
+    renameBox->setText (visage::String (agents.list[(size_t) index]->name));
+    renameBox->onEnterKey() = [this] { visage::runOnEventThread ([this, life = alive] { if (*life) finishRename (true); }); };
+    renameBox->onEscapeKey() = [this] { visage::runOnEventThread ([this, life = alive] { if (*life) finishRename (false); }); };
+    addChild (renameBox.get());
+    layoutTabs();
+    renameBox->selectAll();
+    renameBox->requestKeyboardFocus();
+}
+
+void ClaudePanel::finishRename (bool keep) {
+    if (! renameBox) return;
+    if (keep && renaming >= 0 && renaming < (int) agents.list.size()) {
+        auto name = trim (renameBox->text().toUtf8());
+        if (! name.empty()) agents.list[(size_t) renaming]->name = name;
+    }
+    removeChild (renameBox.get());
+    renameBox.reset();
+    renaming = -1;
+    refresh();
+}
+
+void ClaudePanel::dictate() {
+    // Listening starts only here, from the button; the words heard go into the box as they come.
+    auto life = alive;
+    dictation.toggle (editor->text().toUtf8(), [this, life] (const std::string& text) {
+        visage::runOnEventThread ([this, life, text] { if (*life) { editor->setText (visage::String (text)); editor->redraw(); } });
+    }, [this, life] { visage::runOnEventThread ([this, life] { if (*life) refresh(); }); });
+    refresh();
 }
 
 void ClaudePanel::effortMenu() {
@@ -404,8 +489,12 @@ void ClaudePanel::layoutTabs() {
             int index = -1;
             for (size_t i = 0; i < tabs.size(); ++i) if (tabs[i].get() == raw) index = (int) i;
             visage::PopupMenu m;
+            m.addOption (2, "Rename\xE2\x80\xA6");
             m.addOption (1, "Close").enable (agents.list.size() > 1);
-            m.onSelection() = [this, index] (int id) { if (id == 1) { agents.remove (index); refresh(); } };
+            m.onSelection() = [this, index] (int id) {
+                if (id == 1) { finishRename (false); agents.remove (index); refresh(); }
+                if (id == 2) rename (index);
+            };
             m.show (raw);
         };
         addChild (raw);
@@ -420,6 +509,11 @@ void ClaudePanel::layoutTabs() {
         t.running = agents.list[i]->running();
         const float w = t.idealWidth();
         t.setBounds (x, headerH, w, 26);
+        if ((int) i == renaming && renameBox) {
+            const float rw = std::max (w, 130.0f);
+            renameBox->setBounds (x, headerH, rw, 26);
+            x += rw - w;
+        }
         t.redraw();
         x += w + 6;
     }
@@ -465,6 +559,7 @@ void ClaudePanel::resized() {
     stop.setBounds (pad, y, stop.idealWidth(), 30);
     const float x = pad + std::max (ew, stop.idealWidth()) + 8;
     attachButton.setBounds (x, y, attachButton.idealWidth(), 30);
+    mic->setBounds (x + attachButton.idealWidth() + 8, y + 1, 28, 28);
 }
 
 void ClaudePanel::draw (visage::Canvas& c) {
@@ -476,8 +571,17 @@ void ClaudePanel::draw (visage::Canvas& c) {
     c.rectangle (0, H - footer, W, footer);
     if (editing)
         drawText (c, "Changing an earlier message. Claude answers again from there. Esc cancels.", 11.5f, false, vc (Theme::accent()), pad, H - footer + 10, W - 2 * pad, 20);
-    drawText (c, "Return to send", 11, false, vc (Theme::tertiary()), pad, H - 16 - 30, W - 2 * pad, 30, visage::Font::kRight);
+    auto heard = dictation.problem();
+    if (heard) drawText (c, *heard, 11, false, vc (Theme::danger()), pad, H - footer + (editing ? 10 : -2), W - 2 * pad, 16);
+    drawText (c, dictation.listening() ? "Listening" : "Return to send", 11, false, vc (Theme::tertiary()), pad, H - 16 - 30, W - 2 * pad, 30, visage::Font::kRight);
     if (agents.active().running()) redraw();   // keeps the Working dots moving while Claude works
+}
+
+void ClaudePanel::showDrop (bool on) {
+    dropping = on;
+    dropMark.setVisible (on);
+    if (on) dropMark.setBounds (0, 0, width(), height());
+    dropMark.redraw();
 }
 
 // MARK: - The side slot
