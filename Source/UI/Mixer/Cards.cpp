@@ -152,7 +152,47 @@ public:
     }
     void update() { setAlphaTransparency (dim() ? 0.6f : 1.0f); redrawAll(); }
 
-    void resized() override {
+    void resized() override { if (tall) layoutTall(); else layoutCompact(); }
+
+    /// Tall (StripLayout, not compact): everything in one column, 7 apart. Cap, symbol, name, the pan block (34),
+    /// the keys, the fader and meter taking what is left, the reading, then three rows.
+    void layoutTall() {
+        float W = width(), H = height();
+        const float s = 7, row = CardsMixer::rowHeight, cw = CardsMixer::stripWidth - 14, pw = CardsMixer::stripWidth - 20;
+        nameY = 8 + 3 + s + 14 + s;
+        float y = nameY + 30 + s;
+        if (kind == Kind::track) {
+            pan.setBounds ((W - pw) / 2, y, pw, 18);
+            room.setBounds ((W - pw) / 2, y + 21, pw, 13);
+        }
+        y += 34 + s;
+        const float chipX = std::round ((W - 66) / 2);
+        c1.setBounds (chipX, y, 30, row);
+        c2.setBounds (chipX + 36, y, 30, row);
+        y += row + s;
+        const float rowsTop = H - 8 - 3 * row - 2 * s;
+        dbY = rowsTop - s - 14;
+        const float faderH = std::max (30.0f, dbY - s - y);
+        const float group = kind == Kind::master ? 30 + 7 + 5 + 7 + 5 : 30 + 7 + 5;
+        const float fx = std::round ((W - group) / 2);
+        fader.setBounds (fx, y, 30, faderH);
+        meterL.setBounds (fx + 37, y, 5, faderH);
+        if (kind == Kind::master) meterR.setBounds (fx + 49, y, 5, faderH);
+        float r = rowsTop;
+        const float x = (W - cw) / 2;
+        if (kind == Kind::track) {
+            c3.setBounds (chipX, r, 30, row);
+            c4.setBounds (chipX + 36, r, 30, row);
+            r += row + s;
+        }
+        p1.setBounds (x, r, cw, row);
+        r += row + s;
+        p2.setBounds (x, r, cw, row);
+        r += row + s;
+        p3.setBounds (x, r, cw, row);
+    }
+
+    void layoutCompact() {
         float W = width(), H = height();
         float top = 41, bottom = H - 8;
         float faderH = std::max (40.0f, bottom - top - 5 - 14);
@@ -203,12 +243,36 @@ public:
             auto* t = track();
             if (t) sym = t->kind == TrackKind::dialogue ? Icon::levels : Icon::levels;
         }
-        icon (c, sym, 7 + 6, 18 + 8, 10, col);
         auto f = face (11.5f, true);
+        auto df = face (10.5f);
+        if (tall) {
+            // The symbol, then the name centred over up to two lines.
+            icon (c, sym, W / 2, 18 + 7, 11, col);
+            auto lines = wrapText (name(), 11.5f, W - 12, true);
+            if (lines.size() > 2) {
+                std::string rest;
+                for (size_t i = 1; i < lines.size(); ++i) rest += (i > 1 ? " " : "") + lines[i];
+                lines.resize (2);
+                lines[1] = rest;
+            }
+            for (auto& l : lines) l = elide (l, f, W - 12);
+            c.setColor (vc (Theme::primary()));
+            const float lh = 14, y0 = nameY + (30 - lh * (float) lines.size()) / 2;
+            for (size_t i = 0; i < lines.size(); ++i) drawText (c, lines[i], f, visage::Font::kCenter, 6, y0 + lh * (float) i, W - 12, lh);
+            c.setColor (vc (white (0.85)));
+            drawText (c, decibels (fader.g.value()), df, visage::Font::kCenter, 0, dbY, W, 14);
+            if (kind == Kind::bus) {
+                int members = 0;
+                for (auto& t : store.project.tracks) if (t.groupID == id) ++members;
+                c.setColor (vc (Theme::tertiary()));
+                drawText (c, std::to_string (members) + (members == 1 ? " track" : " tracks"), face (10), visage::Font::kCenter, 0, nameY + 30 + 7, W, 34);
+            }
+            return;
+        }
+        icon (c, sym, 7 + 6, 18 + 8, 10, col);
         c.setColor (vc (Theme::primary()));
         drawText (c, elide (name(), f, W - 14 - 17), f, visage::Font::kLeft, 7 + 17, 18, W - 14 - 17, 16);
         // The level under the fader.
-        auto df = face (10.5f);
         c.setColor (vc (white (0.85)));
         drawText (c, decibels (fader.g.value()), df, visage::Font::kCenter, 0, dbY, 7 + 42 + (kind == Kind::master ? 12.0f : 0.0f) + 7, 14);
         if (kind == Kind::bus) {
@@ -236,7 +300,8 @@ public:
     Plate p1, p2, p3;
     Fader fader { Fader::Look::cards };
     Meter meterL { store, Meter::Look::bar }, meterR { store, Meter::Look::bar };
-    float dbY = 0;
+    float dbY = 0, nameY = 0;
+    bool tall = false;
 };
 
 // MARK: - CardsMixer
@@ -249,7 +314,7 @@ CardsMixer::CardsMixer (Store& s) : store (s) {
         for (float x : dividers) c.fill (x, 10 + 6, 1, std::max (0.0f, (strips.empty() ? 0 : strips.front()->height()) - 12));
     };
     cables = std::make_unique<Cables> (store, false);
-    cables->geometry = [] { return PortGeometry { card, gap, 9, masterCard }; };
+    cables->geometry = [this] { return PortGeometry { cardWidth(), gap, 9, masterWidth() }; };
     bar = std::make_unique<HScroll>();
     bar->moved = [this] (float x) { setScroll (x); };
     addChild (bar.get());
@@ -277,7 +342,7 @@ void CardsMixer::sync() {
         for (auto& t : store.project.tracks) strips.push_back (std::make_unique<CardStrip> (store, CardStrip::Kind::track, t.id));
         for (auto& g : store.project.groups.value_or (std::vector<TrackGroup> {})) strips.push_back (std::make_unique<CardStrip> (store, CardStrip::Kind::bus, g.id));
         strips.push_back (std::make_unique<CardStrip> (store, CardStrip::Kind::master, Uuid()));
-        for (auto& s : strips) content.addChild (s.get());
+        for (auto& s : strips) { s->tall = tall; content.addChild (s.get()); }
         content.addChild (cables.get());
         layout();
     }
@@ -290,27 +355,55 @@ void CardsMixer::resized() { layout(); }
 
 void CardsMixer::layout() {
     const auto& p = store.project;
-    float pad = 10, cablesH = cables->preferredHeight();
-    float stripH = std::max (200.0f, height() - 2 * pad - 4 - cablesH);
+    const float pad = tall ? 14 : 10, cablesH = cables->preferredHeight(), area = height() - (tall ? footer : 0);
+    float stripH = std::max (tall ? 300.0f : 200.0f, area - 2 * pad - 4 - cablesH);
     float x = pad;
     dividers.clear();
     for (size_t i = 0; i < strips.size(); ++i) {
         auto& s = strips[i];
         bool firstBus = s->kind == CardStrip::Kind::bus && i == p.tracks.size();
         if (firstBus || s->kind == CardStrip::Kind::master) { dividers.push_back (x); x += 1 + gap; }
-        float w = s->kind == CardStrip::Kind::master ? masterCard : card;
+        float w = s->kind == CardStrip::Kind::master ? masterWidth() : cardWidth();
         s->setBounds (x, pad, w, stripH);
         x += w + gap;
     }
     total = x - gap + pad;
     cables->setBounds (pad, pad + stripH + 4, total - 2 * pad, cablesH);
-    content.setBounds (-scroll, 0, std::max (total, width()), height());
-    bar->setBounds (6, height() - 7, width() - 12, 5);
+    content.setBounds (-scroll, 0, std::max (total, width()), area);
+    bar->setBounds (6, area - 7, width() - 12, 5);
     setScroll (scroll);
     content.redraw();
 }
 
-void CardsMixer::draw (visage::Canvas&) {}
+void CardsMixer::draw (visage::Canvas& c) {
+    if (! tall) return;
+    // The footer of the mixer's own window: the count, and how to use it.
+    const auto& p = store.project;
+    const size_t buses = p.groups ? p.groups->size() : 0;
+    const float y = height() - footer;
+    c.setColor (vc (Theme::line()));
+    c.fill (0, y, width(), 1);
+    std::string count = std::to_string (p.tracks.size()) + (p.tracks.size() == 1 ? " track" : " tracks");
+    if (buses) count += ", " + std::to_string (buses) + (buses == 1 ? " bus" : " buses");
+    auto f = face (11.5f);
+    c.setColor (vc (Theme::secondary()));
+    drawText (c, count, f, visage::Font::kLeft, 16, y + 1, width() - 32, footer - 1);
+    const std::string hint = "Drag a cable from a track's socket to a bus, the master or another track \xc2\xb7 double-click a fader to reset";
+    const float room = width() - 32 - textWidth (count, f) - 24;
+    if (room > 80) {
+        c.setColor (vc (Theme::tertiary()));
+        drawText (c, elide (hint, f, room), f, visage::Font::kRight, width() - 16 - room, y + 1, room, footer - 1);
+    }
+}
+
+void CardsMixer::setTall (bool t) {
+    if (t == tall) return;
+    tall = t;
+    for (auto& s : strips) s->tall = tall;
+    layout();
+    for (auto& s : strips) s->resized();
+    redrawAll();
+}
 
 void CardsMixer::setScroll (float x) {
     scroll = clamp (x, 0.0f, std::max (0.0f, total - width()));

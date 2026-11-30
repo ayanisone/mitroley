@@ -139,6 +139,12 @@ void MixerView::setStyle (const std::string& s) {
     applyStyle();
 }
 
+void MixerView::setDocked (bool d) {
+    docked = d;
+    if (cards) cards->setTall (! docked);
+    redraw();
+}
+
 void MixerView::applyStyle() {
     auto want = style();
     if (want == shown) return;
@@ -146,7 +152,7 @@ void MixerView::applyStyle() {
     if (console) { removeChild (console.get()); console.reset(); }
     if (cards) { removeChild (cards.get()); cards.reset(); }
     if (want == "console") { console = std::make_unique<ConsoleMixer> (store); addChild (console.get()); }
-    else { cards = std::make_unique<CardsMixer> (store); addChild (cards.get()); }
+    else { cards = std::make_unique<CardsMixer> (store); cards->setTall (! docked); addChild (cards.get()); }
     if (bubble) bubble->setOnTop (true);
     setPalette (&palette);
     resized();

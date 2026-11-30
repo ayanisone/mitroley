@@ -408,13 +408,17 @@ void MainWindow::popOutDock (const std::string&) {
     std::string which;
     auto part = dock.takeContent (which);
     store.dock.clear();
-    dockWindow = std::make_unique<PopOutWindow> (which == "library" ? "Library" : "Mixer", std::move (part), [this, which] {
+    const bool mixer = which != "library";
+    if (mixer && mixerPart) mixerPart->setDocked (false);
+    dockWindow = std::make_unique<PopOutWindow> (mixer ? "Mixer" : "Library", std::move (part), [this, which] {
         if (! dockWindow) return;
+        if (which != "library" && mixerPart) mixerPart->setDocked (true);
         dock.putBack (which, dockWindow->take());
         dockWindow.reset();
         store.changed();
     });
-    dockWindow->show (visage::Dimension::logicalPixels (900), visage::Dimension::logicalPixels (420));
+    // The Mac's mixer window opens at 900 by 520 (FoleyApp.swift), tall enough for the tall cards.
+    dockWindow->show (visage::Dimension::logicalPixels (900), visage::Dimension::logicalPixels (mixer ? 520 : 420));
     store.changed();
 }
 

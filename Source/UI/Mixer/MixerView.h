@@ -27,6 +27,8 @@ public:
     ~MixerView() override;
 
     void setStyle (const std::string& style);   // "console" or "classic"
+    /// False in the mixer's own window: the Cards style then lays its cards out tall, with a footer (Mixer.swift docked).
+    void setDocked (bool);
     /// Opens the master bus panel (MasterPanel.swift) next to `anchor`, a rectangle in `from`'s coordinates. On the Mac
     /// it opens from the output meter in the transport bar.
     void openMasterPanel (const visage::Frame* from, visage::Bounds anchor);
@@ -47,6 +49,7 @@ private:
     void applyStyle();
     Store& store;
     bool header;
+    bool docked = true;
     int token = 0;
     std::string shown;
     std::unique_ptr<mixer::ConsoleMixer> console;

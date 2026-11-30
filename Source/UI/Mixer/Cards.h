@@ -19,6 +19,12 @@ public:
     void resized() override;
     void draw (visage::Canvas&) override;
     bool mouseWheel (const visage::MouseEvent&) override;
+    /// Tall cards (Mixer.swift with docked false, in the mixer's own window): name over two lines, pan and the keys
+    /// above the fader, the rows under it, and a footer with the count. Otherwise the compact docked cards.
+    void setTall (bool);
+    bool isTall() const { return tall; }
+    float cardWidth() const { return tall ? stripWidth : card; }
+    float masterWidth() const { return tall ? stripWidth + 12 : masterCard; }
 
     /// The card widths as laid out docked: fader and meter on the left, a column of controls as wide as a tall
     /// card's rows on the right (Mixer.swift stripOuter).
@@ -36,6 +42,8 @@ private:
     std::string built;
     std::vector<float> dividers;
     float scroll = 0, total = 0;
+    bool tall = false;
+    static constexpr float footer = 34;
 };
 
 } // namespace mt::mixer
