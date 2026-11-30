@@ -141,6 +141,7 @@ public:
             double t = std::max (0.0, from);
             if (auto r = loopRange(); r && (t < r->lo || t >= r->hi - 0.02)) t = r->lo;
             if (t >= project.extent() - 0.02) t = 0;
+            startedAt = t;
             startDevice();
             graph->apply (project, t, monitor, Stem::full(), true);
             graph->seek (t, true);
@@ -151,8 +152,10 @@ public:
     void stop() override {
         std::lock_guard<std::mutex> g (mutex);
         if (! graph->isPlaying()) return;
-        const double t = std::min (project.extent(), graph->time());
+        const double t = returnOnStop ? startedAt : std::min (project.extent(), graph->time());
         graph->seek (t, false);
+        // The mix is no longer set on every tick once stopped (see tick), so it is set here for the place it stopped.
+        applyNow();
     }
 
     bool isPlaying() const override {
@@ -234,6 +237,11 @@ public:
     }
 
     void setFilmOnly (bool on) override { filmOnly = on; }
+
+    void setReturnOnStop (bool on) override {
+        std::lock_guard<std::mutex> g (mutex);
+        returnOnStop = on;
+    }
 
     std::map<Uuid, std::string> pluginStates() override {
         std::lock_guard<std::mutex> g (mutex);
@@ -415,6 +423,10 @@ private:
             idle = 0;
             return;
         }
+        // Automation moves with time, so the mix is set again on every tick while playing (and once more on the tick
+        // playback runs off the end). At rest it only changes when something is edited or the playhead moves, and
+        // those set it themselves (update, seek, stop, setMonitor): no re-applying sixty times a second while stopped.
+        bool apply = graph->isPlaying();
         if (graph->isPlaying()) {
             const double t = graph->time();
             if (auto r = loopRange(); r && t >= r->hi) graph->seek (r->lo, true);
@@ -427,7 +439,7 @@ private:
             StereoPtr old;
             { std::lock_guard<SpinLock> s (auditionLock); std::swap (old, auditionBuf); }
         }
-        applyNow();
+        if (apply) applyNow();
     }
 
     void applyNow() { graph->apply (project, graph->time(), monitor); }
@@ -500,6 +512,8 @@ private:
     MonitorMode monitor = MonitorMode::stereo;
     int idle = 0;
     bool loop = false;
+    bool returnOnStop = false;
+    double startedAt = 0;          // where the last play began (Player.startedAt)
     std::atomic<bool> filmOnly { false };
 
     static constexpr int fifoSize = 1 << 16;    // about 1.4 s of output, a power of two

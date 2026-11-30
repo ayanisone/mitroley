@@ -39,6 +39,8 @@ public:
     virtual void setLoop (bool) = 0;
     /// Player.filmOnly: only the film's own sound is heard, at full level; the mix made here is silent.
     virtual void setFilmOnly (bool) = 0;
+    /// Player.returnOnStop: when playback is stopped, the playhead goes back to where it started from.
+    virtual void setReturnOnStop (bool) {}
     /// The current settings of every loaded plug-in, base64, by slot id (Plugins::state), for saving in the project.
     virtual std::map<Uuid, std::string> pluginStates() = 0;
     /// Puts a loaded plug-in's own editor into the native window `parent` and sets its size (PluginWindows.open).
