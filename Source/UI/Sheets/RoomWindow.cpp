@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include "RoomWindow.h"
 #include "Engine/Exporter.h"
 #include "UI/Mixer/MixerCommon.h"
@@ -528,6 +530,47 @@ public:
         for (float d : dividers) c.fill (d, stripTop, 1, height() - stripTop);
     }
 
+    // The strip's top edge sets its height; the two lines between its columns set the side columns' widths
+    // (dragging a line left makes the column on its right wider). Kept in Settings, as @AppStorage does.
+    enum class Edge { none, top, loudness, list };
+    Edge edgeAt (visage::Point p) const {
+        if (std::abs (p.y - stripTop) <= 5) return Edge::top;
+        if (p.y > stripTop) for (size_t i = 0; i < dividers.size(); ++i)
+            if (std::abs (p.x - dividers[i]) <= 5) return i == 0 ? Edge::loudness : Edge::list;
+        return Edge::none;
+    }
+    static const char* keyOf (Edge e) { return e == Edge::top ? "roomMeterHeight" : e == Edge::loudness ? "roomLoudnessWidth" : "roomListWidth"; }
+    void showCursor (Edge e) {
+        setCursorStyle (e == Edge::none ? visage::MouseCursor::Arrow : e == Edge::top ? visage::MouseCursor::VerticalResize : visage::MouseCursor::HorizontalResize);
+    }
+    void mouseMove (const visage::MouseEvent& e) override { if (dragging == Edge::none) showCursor (edgeAt (e.position)); }
+    void mouseExit (const visage::MouseEvent&) override { if (dragging == Edge::none) showCursor (Edge::none); }
+    void mouseDown (const visage::MouseEvent& e) override {
+        dragging = edgeAt (e.position);
+        if (dragging == Edge::none) return;
+        const double fallback = dragging == Edge::top ? 210 : dragging == Edge::loudness ? 190 : 170;
+        // Start from what is shown, which may be less than what is stored when the window is small.
+        dragFrom = dragging == Edge::top ? height() - stripTop - 1
+                 : dragging == Edge::loudness ? dividers[1] - dividers[0] - 1 : width() - dividers[1] - 1;
+        if (dragFrom <= 0) dragFrom = store.settings().number (keyOf (dragging), fallback);
+        dragAt = dragging == Edge::top ? e.position.y : e.position.x;
+    }
+    void mouseDrag (const visage::MouseEvent& e) override {
+        if (dragging == Edge::none) return;
+        const double moved = (dragging == Edge::top ? e.position.y : e.position.x) - dragAt;
+        const double v = dragging == Edge::top ? std::clamp (dragFrom - moved, 140.0, 420.0)
+                       : dragging == Edge::loudness ? std::clamp (dragFrom - moved, 140.0, 340.0) : std::clamp (dragFrom - moved, 110.0, 340.0);
+        store.settings().set (keyOf (dragging), v);
+        resized();
+        redraw();
+    }
+    void mouseUp (const visage::MouseEvent& e) override {
+        if (dragging == Edge::none) return;
+        dragging = Edge::none;
+        store.settings().save();
+        showCursor (edgeAt (e.position));
+    }
+
     void refresh() {
         scene.list = dots (store);
         scene.shown = channels (store.project.format());
@@ -569,6 +612,8 @@ private:
     PillButton pin { "Keep in front" };
     std::vector<float> dividers;
     float stripTop = 0;
+    Edge dragging = Edge::none;
+    double dragFrom = 0, dragAt = 0;
     int token = 0;
     FrameClock clock;
 };
