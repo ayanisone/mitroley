@@ -13,6 +13,7 @@
 #include "UI/Sheets/RoomWindow.h"
 #include "UI/Sheets/Versions.h"
 #include "UI/Claude/ClaudePanel.h"
+#include "Commands/SubtitleOps.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -426,6 +427,7 @@ void MainWindow::popOutPicture (bool out) {
     if (out && ! pictureWindow) {
         auto view = std::make_unique<FilmView> (store);
         view->setMatte (true);
+        view->showSubtitles();
         store.pictureOut = true;
         pictureWindow = std::make_unique<PopOutWindow> ("Picture", std::move (view), [this] {
             pictureWindow.reset();
@@ -451,6 +453,7 @@ bool MainWindow::keyPress (const visage::KeyEvent& k) {
         if (key == KeyCode::M) { store.toggleDock ("mixer"); return true; }
         if (key == KeyCode::L) { store.browser = ! store.browser; if (store.browser && store.dock == "library") store.dock.clear(); store.changed(); return true; }
         if (key == KeyCode::I) { store.toggleSide(); return true; }
+        if (key == KeyCode::U) { ops::setSubtitlesOn (store, ! ops::subtitlesOn (store)); return true; }   // Show / Hide Subtitles
     }
     if (k.isMainModifier() && k.isAltDown() && key == KeyCode::K) { sheets->open ("cutcheck"); return true; }
     if (k.isMainModifier() && k.isShiftDown() && key == KeyCode::I) { Versions::chooseRevision (store); return true; }

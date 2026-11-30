@@ -46,6 +46,7 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
         [st] (const std::string& v) { st->settings().set ("cableLook", std::stoi (v)); st->settings().save(); st->changed(); });
     claudeModel = picker ({ { "claude-opus-5-5", "Claude Opus 5.5" }, { "claude-fable-5-2", "Claude Fable 5.2" }, { "claude-sonnet-5-5", "Claude Sonnet 5.5" } },
                           "claudeModel", "claude-opus-5-5");
+    subtitleBy = picker ({ { "claude", "Claude Sonnet" }, { "sarvam", "Sarvam" } }, "subtitleBy", "claude");
     makeSwitch (startupSound, s, "startupSound", "Play a sound when momolay opens", true);
     makeSwitch (pointer, s, "backdropPointer", "The picture reacts to the pointer (experimental)", true);
     makeSwitch (hintBox, s, "hintBox", "Hint box in the corner: says what the pointer is on", true);
@@ -108,12 +109,22 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     text ([this] { return anthropicProblem ? *anthropicProblem : Secrets::hint (Secrets::Key::anthropic).value_or (""); },
           [this] { return vc (anthropicProblem ? Theme::danger() : Theme::secondary()); });
     labelled ("Model", *claudeModel, PillButton::kHeight, 170);
+    section ("Sarvam");
+    sarvam.setPlaceholder (Secrets::has (Secrets::Key::sarvam) ? "Paste a new key to replace the saved one" : "Sarvam API key (optional)");
+    control (sarvam, 28);
+    text ([this] { return sarvamProblem ? *sarvamProblem : Secrets::hint (Secrets::Key::sarvam).value_or (""); },
+          [this] { return vc (sarvamProblem ? Theme::danger() : Theme::secondary()); });
+    labelled ("Subtitles into English by", *subtitleBy, PillButton::kHeight, 150);
+    text ("Sarvam is made for Indian languages. It turns subtitle lines into Latin letters and into English. The listening itself is still done by "
+          "ElevenLabs, which gives the time of every word; Sarvam's own listening only takes clips under 30 seconds.");
     text ("Keys are stored on this computer in a file only your Windows account can open, and are sent only to the service they belong to. "
           "When Claude works on a session, frames of the video and the storyboard are sent to Anthropic.");
     text ([this] { return saved; }, [] { return vc (Colour::hex (0x4dd980)); });
     control (buttons, PillButton::kHeight);
     eleven.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
     anthropic.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
+    sarvam.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
+    sarvam.editor.onEnterKey() = [this] { save(); };
     eleven.editor.onEnterKey() = [this] { save(); };
     anthropic.editor.onEnterKey() = [this] { save(); };
 }
@@ -134,9 +145,10 @@ void SettingsSheet::opened() {
 void SettingsSheet::save() {
     // Keys are checked for their shape before they are stored, so a bad paste is caught here and not at the first request.
     // (The Mac also asks ElevenLabs whether the key works; that call is left out here.)
-    const auto e = trim (eleven.text()), a = trim (anthropic.text());
+    const auto e = trim (eleven.text()), a = trim (anthropic.text()), sv = trim (sarvam.text());
     elevenProblem = e.empty() ? std::nullopt : Secrets::problem (e);
     anthropicProblem = a.empty() ? std::nullopt : Secrets::problem (a);
+    sarvamProblem = sv.empty() ? std::nullopt : Secrets::problem (sv);
     saved.clear();
     if (! elevenProblem && ! e.empty()) {
         if (Secrets::set (Secrets::Key::elevenLabs, e)) { eleven.setText (""); saved = "Key saved."; }
@@ -146,8 +158,12 @@ void SettingsSheet::save() {
         if (Secrets::set (Secrets::Key::anthropic, a)) { anthropic.setText (""); saved = "Key saved."; }
         else anthropicProblem = "The key could not be stored.";
     }
+    if (! sarvamProblem && ! sv.empty()) {
+        if (Secrets::set (Secrets::Key::sarvam, sv)) { sarvam.setText (""); saved = "Key saved."; }
+        else sarvamProblem = "The key could not be stored.";
+    }
     store.settings().save();
-    if (! elevenProblem && ! anthropicProblem && e.empty() && a.empty()) { if (dismiss) dismiss(); return; }
+    if (! elevenProblem && ! anthropicProblem && ! sarvamProblem && e.empty() && a.empty() && sv.empty()) { if (dismiss) dismiss(); return; }
     relayout();
 }
 

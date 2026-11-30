@@ -1,5 +1,6 @@
 #include "PicturePane.h"
 #include "UI/Sheets/Versions.h"
+#include "Commands/SubtitleOps.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -114,6 +115,25 @@ double FilmView::aspect() const {
     return 16.0 / 9;
 }
 
+void FilmView::showSubtitles() {
+    subs = std::make_unique<SubtitlePlate> (store);
+    subsButton = std::make_unique<SubtitleButton> (store);
+    addChild (subs.get());
+    addChild (subsButton.get());
+    resized();
+}
+
+void FilmView::resized() {
+    requestFrame();
+    if (! subs) return;
+    // The picture keeps its shape, centred in the window.
+    const double a = aspect();
+    float pw = width(), ph = (float) (width() / a);
+    if (ph > height()) { ph = height(); pw = (float) (height() * a); }
+    subs->place ({ 0, 0, width(), height() }, { std::round ((width() - pw) / 2), std::round ((height() - ph) / 2), pw, ph });
+    subsButton->setBounds (width() - 8 - 28, 8, 28, 24);
+}
+
 void FilmView::refresh() {
     Path p;
     if (store.project.video && ! store.project.video->path.empty()) {
@@ -169,11 +189,13 @@ void FilmView::draw (visage::Canvas& c) {
 
 PicturePane::PicturePane (Store& s) : store (s), film (s), strip (s), bar (s) {
     addChild (&film);
+    addChild (&subs);
     addChild (&strip);
     addChild (&bar);
     addChild (&chooseButton);
     addChild (&bringBack);
     addChild (&popOut);
+    addChild (&subsButton);
     chooseButton.onClick = [this] { chooseVideo(); };
     bringBack.onClick = [this] { if (onPopOut) onPopOut (false); };
     popOut.setColour (white (1));
@@ -192,7 +214,7 @@ void PicturePane::setPicture (std::unique_ptr<visage::Frame> f) {
     if (custom) {
         addChild (custom.get());
         // Under the tools and the transport.
-        for (visage::Frame* o : std::initializer_list<visage::Frame*> { &strip, &bar, &popOut }) { removeChild (o); addChild (o); }
+        for (visage::Frame* o : std::initializer_list<visage::Frame*> { &subs, &strip, &bar, &subsButton, &popOut }) { removeChild (o); addChild (o); }
     }
     resized();
 }
@@ -231,6 +253,12 @@ void PicturePane::resized() {
     film.setBounds (r);
     popOut.setBounds (r.right() - 6 - 28, r.y() + 6, 28, 24);
     popOut.setVisible (hasVideo && ! out && ! custom && hovering);
+    // The subtitle, over the space the picture is fitted in, and its button beside the pop-out one (shown while the
+    // pointer is over the picture, or while subtitles are on).
+    const float sx = gap, sy = gap, sw = std::max (0.0f, width() - 2 * gap), sh = std::max (0.0f, height() - gap - TransportBar::barHeight - 2 * gap);
+    subs.place (hasVideo && ! out && ! custom ? visage::Bounds { sx, sy, sw, sh } : visage::Bounds {}, r);
+    subsButton.setBounds (r.right() - 6 - 28 - 4 - 28, r.y() + 6, 28, 24);
+    subsButton.setVisible (hasVideo && ! out && ! custom && (hovering || ops::subtitlesOn (store)));
     if (custom) custom->setBounds (r);
     redraw();
 }

@@ -169,7 +169,7 @@ std::vector<SpokenLine> lines (const Json& obj) {
     return out;
 }
 
-std::vector<SpokenLine> transcribe (const Path& file) {
+Json heard (const Path& file) {
     auto k = key();
     auto bytes = net::fileBytes (file);
     if (! bytes) throw ServiceError ("The film's sound could not be read.");
@@ -178,9 +178,91 @@ std::vector<SpokenLine> transcribe (const Path& file) {
     auto attempt = [&] (const std::string& m) {
         return check (net::send (transcribeRequest (k, m, *bytes, "film" + ext, type, boundary())), "transcription");
     };
-    Json obj;
-    try { obj = attempt ("scribe_v2"); } catch (const ServiceError&) { obj = attempt ("scribe_v1"); }
-    return lines (obj);
+    try { return attempt ("scribe_v2"); } catch (const ServiceError&) { return attempt ("scribe_v1"); }
+}
+
+std::vector<SpokenLine> transcribe (const Path& file) { return lines (heard (file)); }
+
+namespace {
+/// Characters, counted as Swift's String.count roughly does: one for each code point.
+size_t characters (const std::string& s) {
+    size_t n = 0;
+    for (unsigned char c : s) if ((c & 0xC0) != 0x80) ++n;
+    return n;
+}
+/// The last code point of a UTF-8 string.
+char32_t lastCodePoint (const std::string& s) {
+    if (s.empty()) return 0;
+    size_t i = s.size() - 1;
+    while (i > 0 && ((unsigned char) s[i] & 0xC0) == 0x80) --i;
+    auto u = (const unsigned char*) s.data() + i;
+    const size_t left = s.size() - i;
+    if (u[0] < 0x80) return u[0];
+    if ((u[0] & 0xE0) == 0xC0 && left >= 2) return (char32_t) (((u[0] & 0x1F) << 6) | (u[1] & 0x3F));
+    if ((u[0] & 0xF0) == 0xE0 && left >= 3) return (char32_t) (((u[0] & 0x0F) << 12) | ((u[1] & 0x3F) << 6) | (u[2] & 0x3F));
+    if ((u[0] & 0xF8) == 0xF0 && left >= 4) return (char32_t) (((u[0] & 0x07) << 18) | ((u[1] & 0x3F) << 12) | ((u[2] & 0x3F) << 6) | (u[3] & 0x3F));
+    return 0;
+}
+}
+
+Captions captionLines (const Json& obj) {
+    Captions out;
+    if (! obj.is_object()) return out;
+    if (auto l = text (obj, "language_code"); ! l.empty()) out.language = l;
+    if (! obj.contains ("words") || ! obj["words"].is_array()) return out;
+    auto& lines = out.lines;
+    std::map<std::string, std::string> names;
+    bool closed = true;
+    // The marks that end a sentence: Latin, Devanagari danda and double danda, CJK full stop and full-width ? and !.
+    static const std::u32string stops = U".?!।॥。？！";
+    for (auto& w : obj["words"]) {
+        if (text (w, "type") != "word") continue;
+        if (! w.contains ("text") || ! w["text"].is_string()) continue;
+        double start = num (w, "start"), end = num (w, "end");
+        if (std::isnan (start) || std::isnan (end)) continue;
+        auto id = text (w, "speaker_id");
+        if (id.empty()) id = "speaker_0";
+        if (! names.count (id)) names[id] = "Speaker " + std::to_string (names.size() + 1);
+        auto speaker = names[id];
+        auto word = w["text"].get<std::string>();
+        if (! closed && ! lines.empty() && lines.back().speaker == speaker && start - lines.back().end < 0.7
+            && characters (lines.back().text) + characters (word) < 64 && end - lines.back().start < 6) {
+            lines.back().text += " " + word;
+            lines.back().end = end;
+        } else {
+            lines.push_back ({ speaker, word, start, end });
+        }
+        // A sentence that has ended closes the line, once there is enough of it to be worth a line of its own.
+        const bool stop = stops.find (lastCodePoint (word)) != std::u32string::npos;
+        closed = stop && characters (lines.back().text) > 18;
+    }
+    return out;
+}
+
+Captions captions (const Path& file) { return captionLines (heard (file)); }
+
+net::Request isolateRequest (const std::string& key, const std::string& bytes, const std::string& extIn, const std::string& b) {
+    auto r = authed (key, "https://api.elevenlabs.io/v1/audio-isolation", "POST");
+    r.timeout = 1500;   // the Mac allows 900 s a request and 1500 s in all
+    const auto ext = lower (extIn);
+    const std::string type = ext == "wav" ? "audio/wav" : ext == "mp3" ? "audio/mpeg" : "audio/mp4";
+    net::Multipart m (b);
+    m.file ("audio", "sound." + (ext.empty() ? std::string ("m4a") : ext), type, bytes);
+    r.headers.push_back ({ "Content-Type", m.contentType() });
+    r.body = m.finish();
+    return r;
+}
+
+std::string isolate (const Path& file) {
+    auto k = key ("Add your ElevenLabs API key in Settings to isolate a voice.");
+    auto bytes = net::fileBytes (file);
+    if (! bytes) throw ServiceError ("The sound could not be read.");
+    auto ext = utf8 (file.extension());
+    if (! ext.empty() && ext[0] == '.') ext = ext.substr (1);
+    auto res = net::send (isolateRequest (k, *bytes, ext, boundary()));
+    if (res.status == 0) throw ServiceError ("No response from ElevenLabs.");
+    if (res.status != 200 || res.body.size() <= 500) throw ServiceError ("ElevenLabs voice isolator: " + describe (res.body, res.status));
+    return res.body;
 }
 
 net::Request voicesRequest (const std::string& key, std::optional<std::string> search, std::optional<std::string> token) {

@@ -76,6 +76,10 @@ struct Hooks {
     static inline std::function<void (Store&, const Uuid& clip)> clipStems;
     /// Panels.originalSound(store, stems:): the film's own sound as a track, or split.
     static inline std::function<void (Store&, bool stems)> originalSound;
+    /// Panels.clipVoice: keep only the voice in a clip, as a new take (ElevenLabs voice isolator).
+    static inline std::function<void (Store&, const Uuid& clip)> clipVoice;
+    /// File > Use the Film's Own Sound > Voices Only, on a Track (Store.isolateFilmVoice).
+    static inline std::function<void (Store&)> filmVoices;
     /// Panels.importRevision: load a revised cut (Conform.swift).
     static inline std::function<void (Store&)> importRevision;
     /// Store.chooseIR(space:): load an impulse response into a space.

@@ -303,6 +303,16 @@ void writeValue (std::string& out, const Json& v, int depth) {
 
 std::string writeJSON (const Json& v) { std::string s; writeValue (s, v, 0); return s; }
 
+Json write (const SubtitleLine& l) {
+    return Obj (l.raw).set ("id", l.id).set ("start", l.start).set ("end", l.end).set ("speaker", l.speaker).set ("text", l.text)
+        .optS ("roman", l.roman).optS ("english", l.english);
+}
+SubtitleLine readSubtitle (const Json& v) {
+    SubtitleLine l; l.raw = v; l.id = str (v, "id", newId()); l.start = num (v, "start", 0); l.end = num (v, "end", 0);
+    l.speaker = str (v, "speaker"); l.text = str (v, "text"); l.roman = optStr (v, "roman"); l.english = optStr (v, "english");
+    return l;
+}
+
 Json toJSON (const Project& p) {
     Obj o (p.raw);
     o.set ("name", p.name).set ("fps", p.fps).set ("duration", p.duration).opt ("video", p.video, [] (auto& x) { return write (x); })
@@ -316,7 +326,8 @@ Json toJSON (const Project& p) {
      .opt ("rack", p.rack, [] (auto& r) { return arr (r, [] (auto& e) { return write (e); }); })
      .opt ("mixFormat", p.mixFormat, [] (MixFormat f) { return Json (toString (f)); })
      .opt ("music", p.music, [] (auto& m) { return write (m); }).opt ("revision", p.revision, [] (auto& r) { return write (r); })
-     .optS ("previousVersion", p.previousVersion).optS ("nextVersion", p.nextVersion);
+     .optS ("previousVersion", p.previousVersion).optS ("nextVersion", p.nextVersion)
+     .opt ("subtitles", p.subtitles, [] (auto& ls) { return arr (ls, [] (auto& l) { return write (l); }); }).optS ("subtitleLanguage", p.subtitleLanguage);
     return o;
 }
 
@@ -340,6 +351,8 @@ Project projectFromJSON (const Json& v) {
     if (has (v, "music")) p.music = readMusic (prop (v, "music"));
     if (has (v, "revision")) p.revision = readRevision (prop (v, "revision"));
     p.previousVersion = optStr (v, "previousVersion"); p.nextVersion = optStr (v, "nextVersion");
+    if (prop (v, "subtitles").is_array()) p.subtitles = list<SubtitleLine> (v, "subtitles", readSubtitle);
+    p.subtitleLanguage = optStr (v, "subtitleLanguage");
     return p;
 }
 

@@ -1,4 +1,5 @@
-// Settings (Panels.swift SettingsSheet): the ElevenLabs and Anthropic keys and models, the format new sessions are
+// Settings (Panels.swift SettingsSheet): the ElevenLabs, Anthropic and Sarvam keys and models (and which service
+// writes the subtitles in English), the format new sessions are
 // mixed for, where exports go and how often to save, the theme picker with its motion level, the mixer, slider and
 // cable looks, and the hint switches. Keys are checked for their shape before they are stored (Services/Secrets.h).
 #pragma once
@@ -20,13 +21,13 @@ private:
     void save();
     std::string pref (const std::string& key, const std::string& fallback) const;
     void setPref (const std::string& key, Json v);
-    Field eleven { "", true }, anthropic { "", true };
-    std::unique_ptr<Picker> elevenModel, elevenMusic, elevenFormat, defaultFormat, autosave, mixerStyle, cables, sliders, claudeModel;
+    Field eleven { "", true }, anthropic { "", true }, sarvam { "", true };
+    std::unique_ptr<Picker> elevenModel, elevenMusic, elevenFormat, defaultFormat, autosave, mixerStyle, cables, sliders, claudeModel, subtitleBy;
     mixer::Switch startupSound, pointer, hintBox, hoverHelp;
     std::unique_ptr<ThemePicker> themes;
     PillButton exportsChoose { "Choose\xe2\x80\xa6" }, exportsDefault { "Default" }, cancel { "Cancel" }, saveButton { "Save", true };
     visage::Frame buttons;
-    std::optional<std::string> elevenProblem, anthropicProblem;
+    std::optional<std::string> elevenProblem, anthropicProblem, sarvamProblem;
     std::string saved;
 };
 

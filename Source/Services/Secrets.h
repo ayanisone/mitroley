@@ -1,7 +1,7 @@
 // API keys (Services.swift Secrets). On Windows they live in %APPDATA%\momolay\keys.json: the JSON
-// {"elevenlabs": "...", "anthropic": "..."} encrypted whole with DPAPI (CryptProtectData, this user only), so the file
+// {"elevenlabs": "...", "anthropic": "...", "sarvam": "..."} encrypted whole with DPAPI (CryptProtectData, this user only), so the file
 // is unreadable to other accounts and on other machines. The Settings window writes it with set(); environment
-// variables (ELEVENLABS_API_KEY, ANTHROPIC_API_KEY) work as a fallback for scripted runs. Keys are never printed.
+// variables (ELEVENLABS_API_KEY, ANTHROPIC_API_KEY, SARVAM_API_KEY) work as a fallback for scripted runs. Keys are never printed.
 #pragma once
 
 #include "Base/Base.h"
@@ -9,8 +9,8 @@
 namespace mt {
 
 namespace Secrets {
-    enum class Key { elevenLabs, anthropic };
-    std::string name (Key);           // "elevenlabs", "anthropic": the key in the JSON
+    enum class Key { elevenLabs, anthropic, sarvam };
+    std::string name (Key);           // "elevenlabs", "anthropic", "sarvam": the key in the JSON
     std::string env (Key);
 
     std::optional<std::string> get (Key);

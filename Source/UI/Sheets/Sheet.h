@@ -60,7 +60,7 @@ class SheetLayer : public visage::Frame {
 public:
     explicit SheetLayer (Store&);
     ~SheetLayer() override;
-    /// "settings", "export", "cutcheck", "dub". Opening one puts the current one away.
+    /// "settings", "export", "cutcheck", "dub", "subtitles". Opening one puts the current one away.
     void open (const std::string& which);
     void close();
     bool isOpen() const { return sheet != nullptr; }

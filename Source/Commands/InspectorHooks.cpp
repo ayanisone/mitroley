@@ -4,6 +4,7 @@
 // inspector says they are not ready yet (none now).
 #include "InspectorHooks.h"
 #include "Session.h"
+#include "SubtitleOps.h"
 #include "Agent.h"
 #include "StoreEdits.h"
 #include "Services/Secrets.h"
@@ -104,6 +105,17 @@ void connectInspectorHooks (Agents& agents) {
                        "It is made for music: sound effects mostly end up in \"other\".")) return;
         work (s, [&s, clip] { ops::splitClipIntoStems (s, clip); });
     };
+    H::clipVoice = [] (Store& s, const Uuid& clip) {
+        if (! needKey (s)) return;
+        if (! confirm ("Keep only the voice in this sound?",
+                       "ElevenLabs takes out the music, noise and everything else and leaves the voice. It is added to the clip as a new take, "
+                       "so the sound as it was is still there as the take before it. This uses credits.")) return;
+        work (s, [&s, clip] { ops::isolateVoice (s, clip); });
+    };
+    H::filmVoices = [] (Store& s) {
+        if (! needKey (s)) return;
+        work (s, [&s] { ops::isolateFilmVoice (s); });
+    };
     H::fillAmbience = [] (Store& s, const Uuid& space) {
         // fillAmbience says itself when the key is missing, as the Mac does.
         work (s, [&s, space] { ops::fillAmbience (s, space); });
@@ -152,7 +164,7 @@ void connectInspectorHooks (Agents& agents) {
 
 void disconnectInspectorHooks() {
     using H = edits::Hooks;
-    H::generate = nullptr; H::moreTakes = nullptr; H::recompose = nullptr; H::clipStems = nullptr; H::fillAmbience = nullptr; H::composeMusic = nullptr; H::speakVoiceOver = nullptr;
+    H::generate = nullptr; H::moreTakes = nullptr; H::recompose = nullptr; H::clipStems = nullptr; H::clipVoice = nullptr; H::filmVoices = nullptr; H::fillAmbience = nullptr; H::composeMusic = nullptr; H::speakVoiceOver = nullptr;
     H::transcribeToTrack = nullptr; H::voices = nullptr; H::placeSteps = nullptr; H::originalSound = nullptr;
     H::importRevision = nullptr; H::chooseIR = nullptr; H::askClaude = nullptr; H::hasElevenLabs = nullptr;
 }

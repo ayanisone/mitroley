@@ -1,5 +1,6 @@
 #include "FileMenu.h"
 #include "Sessions.h"
+#include "StoreEdits.h"
 #include "Platform.h"
 #include "UI/Timeline/TimelineDraw.h"
 #include "UI/Timeline/TimelineEdits.h"
@@ -46,6 +47,7 @@ void show (Store& s, visage::Frame* from, visage::Point at) {
     m.item (std::string ("Import Sound") + more, [&s] { Sessions::importAudioAsking (s, targetTrack (s)); });
     tl::Menu film;
     film.item ("As One Track", [&s] { originalSound (s); });
+    film.item (std::string ("Voices Only, on a Track") + more, [&s] { if (edits::Hooks::filmVoices) edits::Hooks::filmVoices (s); });
     m.sub ("Use the Film's Own Sound", std::move (film), s.project.video.has_value());
     m.item (std::string ("Export") + more, [&s] { s.showExport = true; s.changed(); });
     m.item (std::string ("Dub Into Other Languages") + more, [] { if (SheetLayer::shown) SheetLayer::shown->open ("dub"); });

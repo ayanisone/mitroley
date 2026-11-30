@@ -6,6 +6,7 @@
 #include "ToolStrip.h"
 #include "Transport.h"
 #include "Pictures.h"
+#include "SubtitlePlate.h"
 #include "Media/Media.h"
 #include <condition_variable>
 #include <deque>
@@ -50,8 +51,10 @@ public:
     double aspect() const;
     /// Paint the space around the picture black (its own window) or leave it clear (the pane).
     void setMatte (bool m) { matte = m; redraw(); }
+    /// Its own window: the subtitle over the film and the subtitle button in the corner (Subtitles.swift, MainView).
+    void showSubtitles();
     void draw (visage::Canvas&) override;
-    void resized() override { requestFrame(); }
+    void resized() override;
     void visibilityChanged() override { requestFrame(); }
 
 private:
@@ -67,6 +70,8 @@ private:
     double lastRequest = -1;
     bool matte = false;
     FrameClock clock;
+    std::unique_ptr<SubtitlePlate> subs;
+    std::unique_ptr<SubtitleButton> subsButton;
 };
 
 class PicturePane : public visage::Frame {
@@ -110,6 +115,8 @@ private:
     TransportBar bar;
     PillButton chooseButton { "Choose Video…", true }, bringBack { "Bring It Back" };
     IconButton popOut { Icon::popOut, 11 };
+    SubtitlePlate subs { store };
+    SubtitleButton subsButton { store };
     std::unique_ptr<visage::Frame> custom;
     bool targeted = false, hovering = false;
 };
