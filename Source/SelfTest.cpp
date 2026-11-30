@@ -527,7 +527,7 @@ int run (const std::string& folder) {
     }
 
     // Decoding: a mono 44.1 kHz file comes back at 48 kHz on both sides, the same length and level.
-    auto base = pathFrom (folder);
+    auto base = std::filesystem::absolute (pathFrom (folder));   // the clips hold paths the resolver joins to base, so a relative folder would be joined twice
     if (std::filesystem::exists (base / "tone44k.wav")) {
         std::string err;
         auto a = Media::decodeAudio (base / "tone44k.wav", &err);
