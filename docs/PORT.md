@@ -33,19 +33,19 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 
 | Swift file | Lines | Windows | Status |
 | --- | ---: | --- | --- |
-| Model.swift | 747 | Source/Model/Model.h, Model.cpp, ModelJSON.cpp | done |
+| Model.swift | 747 | Source/Model/Model.h, Model.cpp, ModelJSON.cpp | done (keyframe `bend`, FadeShape.bent as bentShape, crossfadeOverlaps and cutAway on the model, all self-tested) |
 | Effects.swift (rack types) | 139 | Model | done (UI part with the master panel) |
 | Store.swift | 948 | Source/Store.*, UI/Wiring.cpp | partial: state, undo, open/save with plug-in states captured, loop, film-only and the monitor (stereo/spatial, shared by the transport and set_monitor); editing commands live with each view |
 | Themes.swift | 221 | Source/UI/Theme.* (Theme::tints, the arrangement background choices; Store::arrangementTint, Settings "laneTint", also in Settings > Arrangement background; the timeline draws it), UI/Look (Pictures, ThemePicker, HintBox, Glass) | done (backdrop pictures built into the exe, own picture per theme in %APPDATA%\momolay\Backdrops) |
 | DesignSystem.swift | 473 | Source/UI/Theme.*, UI/Look (Look, Controls, Glass, Icons) | partial: buttons, chips, segmented pill, slider (Type a Value on right-click, three looks from Settings > Sliders), knob, glass, hints done; TimeEntry (right-aligned), QuietField/Editor in Inspector/Form; LengthChoice not yet |
-| MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine (MixGraph, LiveEngine on miniaudio), Source/DSP/AudioCache | done (no node rebind on cut switch: the graph is rebuilt). As on the Mac since 65cabdb, the tick sets the mix only while playing; stopping, seeking and edits set it themselves. Return on stop (Player.returnOnStop, Settings "returnOnStop") |
+| MixGraph.swift, Player.swift, AudioCache.swift | 901 | Source/Engine (MixGraph, LiveEngine on miniaudio), Source/DSP/AudioCache; waveform extremes and bands in Source/UI/Timeline/TimelineMedia (PeakCache, at the waveDetail setting) | done (no node rebind on cut switch: the graph is rebuilt). As on the Mac since 65cabdb, the tick sets the mix only while playing; stopping, seeking and edits set it themselves. Return on stop (Player.returnOnStop, Settings "returnOnStop") |
 | Downmix, BusDynamics, Convolver, EQDuck, Ducking, CutCheck | 1783 | Source/DSP | done (ducking and carving wired to the mixer; the cut check sheet is UI/Sheets/CutCheckSheet, Ctrl+Alt+K) |
 | Exporter.swift | 563 | Source/Engine/Exporter, Mux (FFmpeg) | done |
 | Plugins.swift, SoundPresets.swift | 428 | Source/Engine/Plugins, Vst3Host | done; plug-in windows in Source/UI/PluginWindows (a VST3's own IPlugView in a Win32 window owned by the main window, opened from the inspector's plug-in rows and the mixer's output and bus menus; built-ins get a parameter list with a slider each) |
 | SelfTest.swift | 568 | Source/SelfTest.cpp | done: every check, plus movie export and the live device |
 | Library.swift | 847 | Source/DSP/Library (measuring, search, index), Source/UI/Library/LibraryView (browser down the left, Ctrl+Alt+L, and docked under the timeline) | done: click plays, double-click places, drag onto a track |
 | Flag.swift, GlassScroller.swift, MainView.swift | 1053 | Source/UI/Look (Backdrop, Scroller, PicturePane, Transport, ToolStrip, Dock), MainWindow | done, except the voice agent strip, crash bar, splash and the cues-to-generate button |
-| TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline (mounted in the window) | partial: drawing, editing, scrolling, zoom, hints, library drops (with the sound's name tag) done; stems and download menus to come |
+| TimelineView, TimelineHost, TimelineScroll, TrackOrder, Tools, Steps | 2423 | Source/UI/Timeline (mounted in the window) | partial: drawing, editing, scrolling, zoom, hints, library drops (with the sound's name tag) done. Up to 32fb0d9: FL-style waveforms (signed level, solid band zoomed out, a line and sample dots zoomed in, waveColour 0/1/2 with the colour blended along the clip on a dark body), track height zoom about the row under the pointer (Ctrl+Alt+wheel), zoom to fit covers the extent with the Mac's zoom cap, playhead its own frame, automation curves (bend handle mid-stretch, double-click straightens; thin line with a wash), fades and crossfades bend by dragging up/down, cut tool guide and right-click cut-away, overlaps crossfade on move/trim, laneTint setting under the lanes, as on the Mac, names column and corner a solid tint, no colour bar in the track names. Stems and download menus to come |
 | Console.swift, Mixer.swift, MasterPanel.swift, PannerView.swift | 2138 | Source/UI/Mixer | done: console, cards, cables, panels, master panel on the live loudness meter; mounted in the dock. Cards are compact in the dock and tall, with the count and hint in a footer, in the mixer's own window (900 by 520, as on the Mac) |
 | Inspector.swift, Panels.swift, MoreUI.swift, Extras.swift | 1969 | Source/UI/Inspector, Source/StoreEdits (edits and the hooks into the commands layer, Source/Commands/InspectorHooks); Settings and Export sheets in Source/UI/Sheets | partial: session, clip, track, scene, space and group panels; Settings (no voice helper section, no ElevenLabs key check), Export. Recompose, Split into Stems on a clip and Fill Ambience done (ops::recompose, splitClipIntoStems, fillAmbience; checked offline). Extras.swift in Source/UI/Extras: the opening (name and chime), crash reports (an unhandled-exception filter writes %APPDATA%\momolay\Reports; the next launch offers to show it, nothing is sent), speaker split for any multichannel file (a WAV read directly; anything else through Media::decodeChannels, every channel at 48 kHz in the file's own order; self-test on a 5.1 FLAC) |
 | RoomView.swift | 679 | Source/UI/Sheets/RoomWindow (own window, Ctrl+R or the cube in the toolbar) | done: room drawn on the canvas with its own perspective camera (no SceneKit); the strip's top edge and the lines between its columns drag (meter height 140-420, loudness 140-340, list 110-340, kept in Settings) |
@@ -57,29 +57,4 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | FoleyApp.swift (menus, commands, launch) | 415 | Source/Main.cpp, UI/FileMenu | partial: the Session menu's Arrangement Background and Playhead Returns to Start on Stop sit at the foot of the File menu (no menu bar here) |
 | License.swift | 40 | Source/Engine/License (Ed25519 check, no secret key) | checker kept, no gate (per handover) |
 | Vitals.swift (resource monitor) | 179 | Source/UI/Look/Vitals (card over the picture pane; Settings > Resource monitor) | done: momolay's CPU (GetProcessTimes, per cent of one core as on the Mac), the whole machine's (GetSystemTimes), private memory (GetProcessMemoryInfo), the audio callback's load (Engine::load, measured in the miniaudio callback), backdrop fps and session size on disk; drag to a corner, cross or right click hides it. Graphics memory and thermal state left out (no plain Windows counterpart). No menu item yet (Session menu belongs to Main.cpp) |
-| ZoomPreview.swift | 275 | | not needed: the timeline already draws in one pass on the canvas, so a pinch never lays out views |
-
-## Mac commits 0d9310b, 3989371, 65cabdb, 32fb0d9: mixer, console, backdrop, library, vitals
-
-- Console strips: the name is centred in a 26 pt plate; the track number (a merge mark on a bus, a sum sign on the
-  master) hangs 4 pt off the name's left edge. Double-click the plate to rename a track or bus.
-- Cables switch (`showCables`): in the dock header, the mixer window's header and Settings. Hidden, the strips take
-  the height and routing stays in each strip's output menu. Works for Console and Cards.
-- The dock is mixer-only, titled "Mixer"; the library lives down the left (Ctrl+Alt+L). `setDockLibrary` still
-  accepts a frame but it is never shown.
-- Mixer knobs show no floating value while turning (faders and sliders keep theirs, as on the Mac).
-- Pane handles show a small grip, faint at rest and bright under the pointer; the picture/timeline grip sits 1.5 pt
-  low, on the timeline's coloured band.
-- Motion level: saved at once and the backdrop and the picker's tick change in the same moment (it already re-read
-  the level on every store change; the save was missing).
-- Library browser: a list menu (three lines) beside Tone and Length picks what each row shows: note, shape, tone,
-  length (`browserNote`, `browserShape`, `browserTone`, `browserLength`).
-- Idle engine: `Engine::rest()` puts the device to rest as twenty idle seconds would; the self-test "rebuild after
-  idle" rebuilds a rested engine twice for sessions of another shape (with a bus) and plays on. LiveEngine was
-  already safe: the graph is built beside the old one and swapped under the spin lock the audio thread only
-  try-locks, whether the device runs or not.
-- Not ported: the segmented pill's `hug` widths (unused on the Mac) and its 2 pt highlight inset (the Windows pill
-  already has an even 3 pt trough round its highlight); GlassScroller finding its list once (the Windows bars belong
-  to their scroll view, nothing is searched for); the Sarvam, subtitle, waveform and automation-curve parts of
-  3989371 (other parts of the port).
-
+| ZoomPreview.swift | 275 | | not needed: the timeline already draws in one pass on the canvas, so a pinch never lays out views. Its pinch fixes (measure a second pinch from what is shown, stop at the ends, keep the reached row height) hold by construction: the wheel zoom reads the live scale and scroll each step and clampScroll bounds it |

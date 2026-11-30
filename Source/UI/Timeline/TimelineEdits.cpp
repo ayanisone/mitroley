@@ -269,6 +269,16 @@ void splitClip (Store& s, std::optional<Uuid> target, std::optional<double> at) 
     select (s, Selection::of (Selection::Kind::clip, second.id));
 }
 
+void cutAway (Store& s, const Uuid& id, double t) {
+    auto l = s.project.locateClip (id);
+    if (! l) return;
+    auto c = s.project.tracks[(size_t) l->first].clips[(size_t) l->second];
+    if (! mt::cutAway (c, t)) return;
+    s.mutate ([c] (Project& p) { if (auto l = p.locateClip (c.id)) p.tracks[(size_t) l->first].clips[(size_t) l->second] = c; });
+}
+
+void crossfadeOverlaps (const Uuid& id, Project& p) { mt::crossfadeOverlaps (p, id); }
+
 void nudge (Store& s, double direction) {
     auto id = selectedClip (s);
     if (! id) return;
@@ -398,9 +408,27 @@ void setKeyCurve (Store& s, const Uuid& track, AutoParam param, const Uuid& key,
         int i = p.trackIndex (track);
         if (i < 0) return;
         auto list = p.tracks[(size_t) i].keys (param);
-        for (auto& k : list) if (k.id == key) k.curve = curve;
+        for (auto& k : list) if (k.id == key) { k.curve = curve; k.bend.reset(); }
         p.tracks[(size_t) i].automation[toString (param)] = list;
     });
+}
+
+void setKeyBend (Store& s, const Uuid& track, AutoParam param, const Uuid& key, std::optional<double> bend, bool live) {
+    auto change = [=] (Project& p) {
+        int i = p.trackIndex (track);
+        if (i < 0) return;
+        auto list = p.tracks[(size_t) i].keys (param);
+        for (auto& k : list) if (k.id == key) { if (bend) k.curve.reset(); k.bend = bend; }
+        p.tracks[(size_t) i].automation[toString (param)] = list;
+    };
+    if (live) s.live (change); else s.mutate (change);
+}
+
+double bendFor (double share) {
+    // The curve's middle sits at 0.5^(1/(1-bend)) of the way; turned round, that gives the bend.
+    double m = std::clamp (share, 0.03, 0.97);
+    double v = m < 0.5 ? 1 - std::log (0.5) / std::log (m) : -(1 - std::log (0.5) / std::log (1 - m));
+    return std::clamp (v, -0.97, 0.97);
 }
 
 void deleteKey (Store& s, const Uuid& track, AutoParam param, const Uuid& key) {

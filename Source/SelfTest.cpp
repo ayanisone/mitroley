@@ -510,6 +510,44 @@ int run (const std::string& folder) {
         check ("session format round-trips", ok, std::to_string (again.size()) + " bytes, unknown keys kept");
     }
 
+    // Automation curves (Model.swift interpolate): a bent stretch is a power curve through both points, never past them.
+    {
+        Keyframe a = key (0, 0), b = key (1, 1);
+        a.bend = 0.6;
+        std::vector<Keyframe> late { a, b };
+        a.bend = -0.6;
+        std::vector<Keyframe> early { a, b };
+        const double want = std::pow (0.5, 1 / 0.4);
+        const double l = *interpolate (late, 0.5), e = *interpolate (early, 0.5);
+        bool through = *interpolate (late, 0) == 0 && *interpolate (late, 1) == 1 && *interpolate (early, 0) == 0 && *interpolate (early, 1) == 1;
+        bool inside = true;
+        for (int i = 0; i <= 20; ++i) { double v = *interpolate (late, i / 20.0); inside = inside && v >= 0 && v <= 1; }
+        // Dragging the middle handle to a height gives the bend that puts the curve's middle there.
+        const double share = 0.25, bend = 1 - std::log (0.5) / std::log (share);
+        a.bend = bend;
+        const double mid = *interpolate (std::vector<Keyframe> { a, b }, 0.5);
+        // Saved as Swift saves it: "bend" only when set.
+        auto q = Project::starter();
+        q.tracks[0].automation["volume"] = late;
+        auto text = writeJSON (toJSON (q));
+        auto back = projectFromJSON (Json::parse (text));
+        size_t first = text.find ("\"bend\" : 0.6");
+        bool saved = first != std::string::npos && text.find ("\"bend\"", first + 1) == std::string::npos
+                     && back.tracks[0].keys (AutoParam::volume)[0].bend == 0.6 && ! back.tracks[0].keys (AutoParam::volume)[1].bend
+                     && writeJSON (toJSON (back)) == text;
+        const std::string withBend = saved ? "saved as bend : 0.6" : "not saved as Swift saves it";
+        check ("automation curves bend", std::abs (l - want) < 1e-9 && std::abs (e - (1 - want)) < 1e-9 && through && inside && std::abs (mid - share) < 1e-9 && saved,
+               fmt ("middle %.3f late, %.3f early (%.3f expected); handle at 0.25 gives %.3f; ", l, e, want, mid) + withBend);
+    }
+
+    // Fade shapes in the order a drag up or down walks them (FadeShape.bent): 18 points a step, held at the ends.
+    {
+        bool ok = bentShape (FadeShape::equalPower, 20) == FadeShape::fast && bentShape (FadeShape::equalPower, -40) == FadeShape::sCurve
+                  && bentShape (FadeShape::equalPower, -500) == FadeShape::slow && bentShape (FadeShape::slow, 500) == FadeShape::fast
+                  && bentShape (FadeShape::linear, 8) == FadeShape::linear && bentShape (FadeShape::linear, 9) == FadeShape::equalPower;
+        check ("fades bend through the five shapes", ok, toString (bentShape (FadeShape::equalPower, 20)) + ", " + toString (bentShape (FadeShape::equalPower, -40)));
+    }
+
     // Swift's encoder: sorted keys, " : " separators, two-space indent, escaped slashes, whole numbers without a point.
     {
         Json v = Json::object();
@@ -741,6 +779,57 @@ int run (const std::string& folder) {
 
         // 7. Fades and looping: a 4 s looped clip from a shorter source keeps sounding to the end.
         check ("looping fills the clip", rms (amix.l, 1.5, 2.0) > 0.001, fmt ("source %.2fs, level at 1.5-2s %.4f", noiseDur, rms (amix.l, 1.5, 2.0)));
+
+        // 7b. A clip moved into its neighbour: the overlap becomes a crossfade the length of the overlap, and the mix
+        // plays it (equal power on two unrelated sounds: no bump in level across the join).
+        {
+            Project xf;
+            xf.duration = 4;
+            Track t = makeTrack ("Bed", TrackKind::ambience);
+            auto a = makeClip ("a", 0, 2, noisePath, noiseDur, true), b = makeClip ("b", 1.5, 2.5, noisePath, noiseDur, true);
+            b.offset = 0.37;
+            t.clips = { a, b };
+            xf.tracks = { t };
+            auto raw = Exporter::render (xf, MonitorMode::stereo, resolve);
+            crossfadeOverlaps (xf, b.id);
+            const auto& ca = xf.tracks[0].clips[0]; const auto& cb = xf.tracks[0].clips[1];
+            const bool lengths = std::abs (ca.fadeOut - 0.5) < 1e-9 && std::abs (cb.fadeIn - 0.5) < 1e-9 && ca.end() == 2 && cb.start == 1.5;
+            auto mixed = Exporter::render (xf, MonitorMode::stereo, resolve);
+            const double before = rms (mixed.l, 0.8, 1.3), across = rms (mixed.l, 1.65, 1.85), after = rms (mixed.l, 2.3, 2.8);
+            const double bump = 20 * std::log10 (across / std::max (1e-9, (before + after) / 2));
+            const double rawBump = 20 * std::log10 (rms (raw.l, 1.65, 1.85) / std::max (1e-9, (before + after) / 2));
+            // A trimmed clip that no longer overlaps leaves nothing to do.
+            Project apart = xf;
+            apart.tracks[0].clips[1].setStart (2.2);
+            apart.tracks[0].clips[1].fadeIn = 0;
+            crossfadeOverlaps (apart, b.id);
+            check ("overlaps crossfade themselves", lengths && std::abs (bump) < 1.5 && rawBump > 2 && apart.tracks[0].clips[1].fadeIn == 0,
+                   fmt ("fades %.2f / %.2f s; level across the join %+.2f dB (%+.2f dB before)", ca.fadeOut, cb.fadeIn, bump, rawBump));
+
+            // The cut tool's right click keeps the longer side.
+            auto left = makeClip ("c", 1, 4, noisePath, noiseDur, true), right = left;
+            bool cutL = cutAway (left, 1.8) && std::abs (left.start - 1.8) < 1e-9 && std::abs (left.end() - 5) < 1e-9 && std::abs (left.offset - 0.8) < 1e-9;
+            bool cutR = cutAway (right, 4.2) && right.start == 1 && std::abs (right.end() - 4.2) < 1e-9 && ! cutAway (right, 0.5);
+            check ("cut away keeps the longer side", cutL && cutR, fmt ("%.2f-%.2f and %.2f-%.2f", left.start, left.end(), right.start, right.end()));
+
+            // Fade shapes as heard: a slow start is quieter early in the fade than a fast one.
+            Project fp;
+            fp.duration = 3;
+            Track ft = makeTrack ("Fade", TrackKind::ambience);
+            auto fc = makeClip ("f", 0, 3, noisePath, noiseDur, true);
+            fc.fadeIn = 2;
+            ft.clips = { fc };
+            fp.tracks = { ft };
+            auto level = [&] (FadeShape sh) {
+                auto q = fp;
+                if (sh == FadeShape::equalPower) q.tracks[0].clips[0].fadeInShape.reset(); else q.tracks[0].clips[0].fadeInShape = sh;
+                auto m = Exporter::render (q, MonitorMode::stereo, resolve);
+                return rms (m.l, 0.4, 0.6) / std::max (1e-9, rms (m.l, 2.4, 2.9));
+            };
+            double slow = level (FadeShape::slow), sCurve = level (FadeShape::sCurve), lin = level (FadeShape::linear), eq = level (FadeShape::equalPower), fast = level (FadeShape::fast);
+            check ("fade shapes render in their order", slow < sCurve && sCurve < lin && lin < eq && eq < fast && std::abs (lin - 0.25) < 0.05,
+                   fmt ("at a quarter of the fade: slow %.3f, s-curve %.3f, linear %.3f, equal power %.3f, fast %.3f", slow, sCurve, lin, eq, fast));
+        }
 
         // 8. Panner keeps constant power.
         double worst = 0;

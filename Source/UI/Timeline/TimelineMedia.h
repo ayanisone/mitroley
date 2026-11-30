@@ -4,6 +4,8 @@
 #pragma once
 
 #include "Base/Base.h"
+#include "DSP/AudioCache.h"
+#include <array>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -38,23 +40,36 @@ private:
     bool stopping = false;
 };
 
-/// The absolute peak of the mono sum every 1/200 s, per file.
+/// What a waveform is drawn from (AudioCache.swift's buffer, extremes and bands), per file and detail: the decoded
+/// sound itself, for drawing single samples when zoomed far in; the lowest and highest the mono sum reaches in every
+/// step, signs kept, for drawing zoomed out; and how much of each step is low, middle and high, for colouring it.
+struct Wave {
+    StereoPtr buffer;
+    double rate = 800;                         // steps a second
+    std::vector<float> lo, hi;                 // one of each per step
+    std::vector<std::array<float, 3>> bands;   // low (under ~200 Hz), middle, high (over ~2.5 kHz), per step
+};
+
 class PeakCache : public Notifier {
 public:
-    static constexpr double peaksPerSecond = 200;
+    /// The steps a second a waveform is measured at, as chosen in Settings (waveDetail: 200 to 3200, else 800).
+    static double detail (double setting) {
+        for (double v : { 200.0, 400.0, 800.0, 1600.0, 3200.0 }) if (setting == v) return v;
+        return 800;
+    }
     static PeakCache& shared();
 
-    using Peaks = std::shared_ptr<const std::vector<float>>;
-    /// The peaks of a file, or null while they are being made (listeners hear when they are ready).
-    /// An empty list means the file could not be read.
-    Peaks peaks (const Path&);
+    using Waves = std::shared_ptr<const Wave>;
+    /// A file's waveform at a detail, or null while it is being made (listeners hear when it is ready).
+    /// One with no steps means the file could not be read.
+    Waves wave (const Path&, double rate);
     void forget (const Path&);
 
 private:
     PeakCache() = default;
-    void build (Path);
+    void build (Path, double rate, std::string key);
     std::mutex lock;
-    std::map<std::string, Peaks> ready;
+    std::map<std::string, Waves> ready;
     std::set<std::string> working;
     Workers workers { 2 };   // last: its threads stop before the maps go
 };

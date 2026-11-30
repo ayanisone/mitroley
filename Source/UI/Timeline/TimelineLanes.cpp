@@ -76,6 +76,13 @@ std::optional<Uuid> Lanes::trackUnder (float y) const {
 
 void Lanes::draw (visage::Canvas& c) {
     const float w = width(), h = height();
+    // The tint chosen for the arrangement (0 lets the picture show through, 1 is solid), under the panel's own glass.
+    auto& prefs = sh.store.settings();
+    const double tint = std::clamp (prefs.number ("laneTint", 0), 0.0, 1.0);
+    if (tint > 0) {
+        c.setColor (vc (Theme::current().bg.opacity ((float) tint)));
+        c.fill (0, 0, w, h);
+    }
     c.setColor (vc (Theme::panel()));
     c.fill (0, 0, w, h);
     const float right = std::min (w, xOf (0) + sh.contentWidth());
@@ -228,6 +235,13 @@ void Lanes::drawClip (visage::Canvas& c, const Track& t, const Clip& cl, float x
     c.setColor (col (kc, (empty ? (sel ? 0.2f : 0.08f) : (sel ? 0.4f : 0.24f)) * a));
     c.roundedRectangle (x, y, w, h, 6);
 
+    // With coloured waveforms the body under the title is dark, as in FL Studio, so the colours read bright and the grid
+    // does not show through the sound.
+    if (waveColourMode() != 0 && ! empty && h > 20) {
+        c.setColor (black (0.62f));
+        c.roundedRectangle (x, y + 14, w, h - 14, 6);
+        c.fill (x, y + 14, w, std::min (6.0f, h - 14));
+    }
     if (cl.take()) drawWave (c, cl, col (kc, 0.95f * a), x, y + 15, w, h - 18, a);
     drawFades (c, cl, x, y, w, h, a);
 
@@ -272,6 +286,14 @@ void Lanes::drawClip (visage::Canvas& c, const Track& t, const Clip& cl, float x
             c.roundedRectangle (x + hx - 4, y + 1, 8, 8, 2);
         }
     }
+    // The cut tool's guide: where a click will split the clip. A right click removes the shorter side instead.
+    if (s.tool == Tool::scissors && cutHover && cutHover->first == cl.id) {
+        float gx = xOf (cutHover->second);
+        c.setColor (black (0.5f));
+        c.fill (gx - 1.75f, y, 3.5f, h);
+        c.setColor (visage::Color (1, 0.35f, 0.62f, 1.0f));
+        c.fill (gx - 0.75f, y, 1.5f, h);
+    }
     if (muted) Icon::draw (c, Icon::speakerSlash, x + w - 13, y + 4, 9, white (0.9f));
     else if (s.tool == Tool::gain && sel && (std::abs (cl.gain) > 0.01 || (origin && origin->id == cl.id))) {
         auto g = fmt ("%+.1f dB", cl.gain);
@@ -283,38 +305,174 @@ void Lanes::drawClip (visage::Canvas& c, const Track& t, const Clip& cl, float x
     }
 }
 
-/// Draws what will actually be heard: the source from its offset, looped if needed, scaled by gain and fades.
-void Lanes::drawWave (visage::Canvas& c, const Clip& cl, visage::Color colour, float x, float y, float w, float h, float) {
+// MARK: - Waveforms (WaveCanvas in TimelineView.swift)
+
+namespace {
+
+struct Stop { float at; float r, g, b; };
+// Bright and clean, in FL Studio's order: warm orange where the sound is low and heavy, green through the middle,
+// teal to blue where it is bright.
+const Stop strongStops[] = { { 0, 1.00f, 0.36f, 0.14f }, { 0.28f, 0.98f, 0.66f, 0.16f }, { 0.52f, 0.36f, 0.88f, 0.34f },
+                             { 0.78f, 0.14f, 0.82f, 0.70f }, { 1, 0.30f, 0.58f, 1.00f } };
+// Pale, leaning teal where the sound is low and peach where it is bright.
+const Stop paleStops[] = { { 0, 0.40f, 0.68f, 0.63f }, { 0.38f, 0.80f, 0.89f, 0.70f }, { 0.6f, 0.95f, 0.94f, 0.75f }, { 1, 0.93f, 0.72f, 0.52f } };
+
+template <size_t N> visage::Color shade (const Stop (&stops)[N], float t, float alpha) {
+    for (size_t i = 1; i < N; ++i)
+        if (t <= stops[i].at) {
+            float f = (t - stops[i - 1].at) / std::max (0.0001f, stops[i].at - stops[i - 1].at);
+            auto& a = stops[i - 1]; auto& b = stops[i];
+            return visage::Color (alpha, a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f);
+        }
+    auto& l = stops[N - 1];
+    return visage::Color (alpha, l.r, l.g, l.b);
+}
+
+} // namespace
+
+int Lanes::waveColourMode() const { return std::clamp ((int) sh.store.settings().number ("waveColour", 0), 0, 2); }
+
+/// The waveform as it really is, one column for every point across: the lowest and highest the sound reaches inside
+/// that column, with its sign kept, so the shape above the centre line and the shape below it are the sound's own.
+/// Zoomed out, each column is read from the measured summary; zoomed in, straight from the samples; at three samples
+/// a column or fewer it is a single line through the sound's own values. Scaled by gain and fades: what is heard.
+void Lanes::drawWave (visage::Canvas& c, const Clip& cl, visage::Color colour, float x, float y, float w, float h, float alpha) {
     auto* take = cl.take();
     if (! take || h < 2) return;
-    auto peaks = PeakCache::shared().peaks (sh.store.urlFor (*take));
-    if (! peaks || peaks->size() < 2) return;
-    const auto& pk = *peaks;
-    const double rate = PeakCache::peaksPerSecond, pps = sh.pps;
+    const auto url = sh.store.urlFor (*take);
+    auto wave = PeakCache::shared().wave (url, PeakCache::detail (sh.store.settings().number ("waveDetail", 800)));
+    if (! wave || ! wave->buffer || wave->lo.size() < 2) return;
+    const auto& buf = *wave->buffer;
+    const long long count = buf.frames();
+    if (count < 2) return;
+    const double fs = AudioCache::sampleRate, pps = sh.pps, speed = std::max (0.01, cl.speed()), rate = wave->rate;
+    constexpr float step = 1;
+    const double per = fs * speed / pps * step;     // samples in one column
+    const bool coarse = per > 400, line = per <= 3;
+    const float dx = line ? step / (float) std::max (1.0, std::ceil (per)) : step;
+    const long long sumCount = (long long) wave->lo.size();
     const float gain = (float) dbToLinear (cl.gain);
-    const float mid = y + h / 2, half = h / 2;
-    const int span = std::max (1, (int) (rate / pps));
-    const long long count = (long long) pk.size();
-    int from = (int) std::max (0.0f, std::floor (-x)), to = (int) std::min (w, width() - x + 1);
-    c.setColor (colour);
-    for (int px = from; px <= to; ++px) {
-        double rel = px / pps;
-        long long idx = (long long) ((cl.offset + rel * cl.speed()) * rate);
-        if (cl.loop) idx = ((idx % count) + count) % count;
-        else if (idx >= count) break;
-        if (idx < 0) continue;
-        float m = 0;
-        for (int k = 0; k < span; ++k) {
-            long long j = cl.loop ? (idx + k) % count : std::min (count - 1, idx + k);
-            if (pk[(size_t) j] > m) m = pk[(size_t) j];
+    const float mid = y + h / 2;
+    auto yOfV = [&] (float v) { return mid - v * (h / 2 - 1); };
+    // Only the part of the clip on screen.
+    const float from = std::max (0.0f, std::floor (-(x + 2))), to = std::min (w, width() - x + 2);
+    if (to <= from) return;
+    auto mono = [&] (long long i) { return (buf.l[(size_t) i] + buf.r[(size_t) i]) * 0.5f; };
+
+    std::vector<std::pair<float, float>> cols;
+    const int n = (int) ((to - from) / dx);
+    cols.reserve ((size_t) n + 2);
+    for (int i = 0; i <= n + 1; ++i) {
+        const double rel = (from + (float) i * dx) / pps;
+        const double t0 = cl.offset + rel * speed, t1 = t0 + speed / pps * dx;
+        float lo = 0, hi = 0;
+        if (coarse) {
+            long long b0 = (long long) (t0 * rate), b1 = std::max (b0 + 1, (long long) (t1 * rate));
+            if (! cl.loop && b0 >= sumCount) break;
+            lo = std::numeric_limits<float>::max(); hi = -lo;
+            for (; b0 < b1; ++b0) {
+                long long j = cl.loop ? ((b0 % sumCount) + sumCount) % sumCount : std::clamp (b0, 0LL, sumCount - 1);
+                lo = std::min (lo, wave->lo[(size_t) j]); hi = std::max (hi, wave->hi[(size_t) j]);
+            }
+        } else if (line) {
+            double exact = t0 * fs;
+            long long k = (long long) std::floor (exact);
+            if (! cl.loop && k >= count - 1) { if (k >= count) break; k = count - 2; }
+            float f = (float) (exact - std::floor (exact));
+            long long a = cl.loop ? ((k % count) + count) % count : std::max (0LL, k);
+            long long b = cl.loop ? (a + 1) % count : std::min (count - 1, a + 1);
+            float va = mono (a), vb = mono (b);
+            lo = hi = va + (vb - va) * f;
+        } else {
+            long long k = (long long) (t0 * fs), end = std::max (k + 1, (long long) (t1 * fs));
+            if (! cl.loop && k >= count) break;
+            lo = std::numeric_limits<float>::max(); hi = -lo;
+            for (; k < end; ++k) {
+                long long j = cl.loop ? ((k % count) + count) % count : std::clamp (k, 0LL, count - 1);
+                float v = mono (j);
+                lo = std::min (lo, v); hi = std::max (hi, v);
+            }
         }
         float env = 1;
         if (cl.fadeIn > 0 && rel < cl.fadeIn) env *= fadeGain (cl.inShape(), (float) (rel / cl.fadeIn));
         double left = cl.duration - rel;
         if (cl.fadeOut > 0 && left < cl.fadeOut) env *= fadeGain (cl.outShape(), (float) (std::max (0.0, left) / cl.fadeOut));
-        float amp = std::min (1.0f, std::sqrt (m * gain * env));   // sqrt lifts quiet detail into view
-        float bar = std::max (0.5f, amp * half);
-        c.fill (x + (float) px, mid - bar, 1, bar * 2);
+        // The sound's own level, untouched: a lift for quiet sound squares off every peak.
+        const float g = gain * env;
+        cols.push_back ({ std::clamp (lo * g, -1.0f, 1.0f), std::clamp (hi * g, -1.0f, 1.0f) });
+    }
+    if (cols.size() < 2) return;
+    if (! line)   // joined up: a column reaches at least to where its neighbour left off, so a fast swing is unbroken
+        for (size_t i = 1; i < cols.size(); ++i) {
+            if (cols[i].first > cols[i - 1].second) cols[i].first = cols[i - 1].second;
+            if (cols[i].second < cols[i - 1].first) cols[i].second = cols[i - 1].first;
+        }
+
+    const float x0 = x + from;
+    const float span = std::max (1.0f, (float) (cols.size() - 1) * dx);
+    const int mode = waveColourMode();
+    if (mode == 0) c.setColor (colour);
+    else {
+        // One waveform, its colour gliding along its length like FL Studio's: read every 12 points from a long stretch
+        // of sound around that place, eased between neighbours, and laid on as one gradient.
+        const auto& bands = wave->bands;
+        const long long bn = (long long) bands.size();
+        const double reach = std::max (0.35, 50 / pps) * speed;
+        auto tone = [&] (float px) -> float {
+            if (bn < 2) return 0.5f;
+            double t = cl.offset + (from + px) / pps * speed;
+            long long j0 = (long long) ((t - reach) * rate), j1 = (long long) ((t + reach) * rate);
+            long long hop = std::max (1LL, (j1 - j0) / 24);
+            float v0 = 0, v1 = 0, v2 = 0;
+            for (long long j = j0; j <= j1; j += hop) {
+                long long k = cl.loop ? ((j % bn) + bn) % bn : std::clamp (j, 0LL, bn - 1);
+                v0 += bands[(size_t) k][0]; v1 += bands[(size_t) k][1]; v2 += bands[(size_t) k][2];
+            }
+            // Highs carry far less level than lows for the same loudness, so they are weighed up.
+            float w0 = v0, w1 = v1 * 1.8f, w2 = v2 * 3.6f;
+            return std::clamp (((w1 * 0.5f + w2) / std::max (0.000001f, w0 + w1 + w2) - 0.18f) / 0.62f, 0.0f, 1.0f);
+        };
+        constexpr float every = 12;
+        std::vector<float> raw;
+        for (float px = 0; px <= span + every; px += every) raw.push_back (tone (px));
+        std::vector<float> soft (raw.size());
+        for (size_t i = 0; i < raw.size(); ++i)
+            soft[i] = (raw[i ? i - 1 : 0] + raw[i] * 2 + raw[std::min (raw.size() - 1, i + 1)]) / 4;
+        auto grad = visage::Gradient::fromSampleFunction ((int) std::clamp<size_t> (soft.size() * 2, 2, 512), [&] (float t) {
+            float at = t * (float) (soft.size() - 1);
+            size_t i = std::min (soft.size() - 1, (size_t) at);
+            size_t j = std::min (soft.size() - 1, i + 1);
+            float v = soft[i] + (soft[j] - soft[i]) * (at - (float) i);
+            return mode == 2 ? shade (strongStops, v, alpha) : shade (paleStops, v, alpha);
+        });
+        c.setColor (visage::Brush::linear (grad, { x0, 0 }, { x0 + (float) std::max<size_t> (1, soft.size() - 1) * every, 0 }));
+    }
+    if (line) {
+        visage::Path p;
+        p.moveTo (x0, yOfV (cols[0].second));
+        for (size_t i = 1; i < cols.size(); ++i) p.lineTo (x0 + (float) i * dx, yOfV (cols[i].second));
+        c.stroke (p, 0, 0, width(), height(), 1.2f);
+    } else {
+        // A solid band, one column for every point, never thinner than one.
+        for (size_t i = 0; i < cols.size(); ++i) {
+            float top = yOfV (cols[i].second), bottom = yOfV (cols[i].first);
+            if (bottom - top < 1) { float m = (top + bottom) / 2; top = m - 0.5f; bottom = m + 0.5f; }
+            c.fill (x0 + (float) i * dx, top, dx, bottom - top);
+        }
+    }
+    // Zoomed in until samples stand apart: a dot on each one.
+    const float apart = (float) (pps / (fs * speed));
+    if (apart >= 3) {
+        c.setColor (mode == 0 ? colour : white (0.9f * alpha));
+        long long i = (long long) std::floor ((cl.offset + from / pps * speed) * fs);
+        long long last = (long long) std::ceil ((cl.offset + to / pps * speed) * fs);
+        for (; i <= last; ++i) {
+            long long j = cl.loop ? ((i % count) + count) % count : i;
+            if (j < 0 || j >= count) continue;
+            float v = std::clamp (mono (j) * gain, -1.0f, 1.0f);
+            double t = ((double) i / fs - cl.offset) / speed;
+            c.circle (x + (float) (t * pps) - 1.5f, yOfV (v) - 1.5f, 3);
+        }
     }
 }
 
@@ -384,7 +542,7 @@ void Lanes::drawLane (visage::Canvas& c, const RowBox& r, const Track& t, AutoPa
     const float y = yOf (r.y), x0 = std::max (0.0f, xOf (0));
     const auto& keys = t.keys (param);
     const auto kc = colour (t.kind);
-    c.setColor (black (0.18f));
+    c.setColor (black (0.1f));
     c.fill (x0, y, right - x0, r.h);
     if (keys.empty()) {
         float ly = autoY (param, resting (t, param), y);
@@ -395,27 +553,45 @@ void Lanes::drawLane (visage::Canvas& c, const RowBox& r, const Track& t, AutoPa
         label (c, "Double-click to add a point", 10.5f, false, vc (Theme::tertiary()), xOf (0) + 10, y + 6, 240, 14);
         c.restoreState();
     } else {
-        // Sampled from the same function the engine uses, so holds and eased curves draw as they sound.
+        // Sampled from the same function the engine uses, so holds and bent curves draw as they sound.
         const bool lg = isLog (param);
         float a = std::max (xOf (0), -3.0f), b = std::min (right, width() + 3);
+        auto valueAt = [&] (double at) { return interpolate (keys, std::max (0.0, at), lg).value_or (keys[0].value); };
         if (b > a) {
             visage::Path path;
-            auto valueAt = [&] (float px) { return interpolate (keys, std::max (0.0, timeAt (px)), lg).value_or (keys[0].value); };
             float px = a;
-            path.moveTo (px, autoY (param, valueAt (px), y));
-            while (px < b) { px = std::min (b, px + 1.5f); path.lineTo (px, autoY (param, valueAt (px), y)); }
-            c.setColor (col (kc));
-            c.stroke (path, 0, 0, width(), height(), 1.5f);
+            path.moveTo (px, autoY (param, valueAt (timeAt (px)), y));
+            while (px < b) { px = std::min (b, px + 1.5f); path.lineTo (px, autoY (param, valueAt (timeAt (px)), y)); }
+            // A faint wash from the line down to the floor of the lane, and one fine line: the shape reads at a glance
+            // without a slab of colour over the lane.
+            auto under = path;
+            under.lineTo (b, y + r.h);
+            under.lineTo (a, y + r.h);
+            under.close();
+            c.setColor (col (kc, 0.07f));
+            c.fill (under);
+            c.setColor (col (kc, 0.95f));
+            c.stroke (path, 0, 0, width(), height(), 1.0f);
+        }
+        // The middle of each stretch between two points is a small handle: drag it up or down to bend the stretch.
+        for (size_t i = 0; i + 1 < keys.size(); ++i) {
+            auto& ka = keys[i]; auto& kb = keys[i + 1];
+            if ((ka.curve && *ka.curve == "hold") || ! ((kb.time - ka.time) * sh.pps > 26)) continue;
+            double m = (ka.time + kb.time) / 2;
+            float hx = xOf (m), hy = autoY (param, valueAt (m), y);
+            if (hx < -8 || hx > width() + 8) continue;
+            c.setColor (black (0.5f));
+            c.circle (hx - 3.5f, hy - 3.5f, 7);
+            c.setColor (col (kc, bending == ka.id ? 1.0f : 0.7f));
+            c.ring (hx - 3.5f, hy - 3.5f, 7, 1);
         }
         for (auto& k : keys) {
             float kx = xOf (k.time), ky = autoY (param, k.value, y);
             if (kx < -12 || kx > width() + 12) continue;
             bool held = mode == Mode::key && gTrack == t.id && kOrigin && kOrigin->id == k.id;
-            float d = held ? 13.0f : 10.0f;
+            float d = held ? 9.1f : 7.0f;
             c.setColor (held ? white (1) : col (kc));
             c.circle (kx - d / 2, ky - d / 2, d);
-            c.setColor (white (0.9f));
-            c.ring (kx - d / 2, ky - d / 2, d, 1);
         }
     }
     c.setColor (vc (Theme::line()));
@@ -439,10 +615,22 @@ Lanes::Hit Lanes::hitAt (visage::Point p) const {
                 h.kind = Hit::Kind::lane;
                 auto* t = sh.track (r);
                 if (! t || ! t->lane) return h;
-                for (auto& k : t->keys (*t->lane)) {
+                const auto& keys = t->keys (*t->lane);
+                for (auto& k : keys) {
                     float kx = xOf (k.time), ky = autoY (*t->lane, k.value, y);
                     if (std::abs (p.x - kx) <= 11 && std::abs (p.y - ky) <= 11) {
                         h.kind = Hit::Kind::key; h.key = k.id; h.x = kx - 11; h.y = ky - 11; h.w = h.h = 22;
+                    }
+                }
+                if (h.kind == Hit::Kind::key) return h;
+                for (size_t i = 0; i + 1 < keys.size(); ++i) {
+                    auto& ka = keys[i]; auto& kb = keys[i + 1];
+                    if ((ka.curve && *ka.curve == "hold") || ! ((kb.time - ka.time) * sh.pps > 26)) continue;
+                    double m = (ka.time + kb.time) / 2;
+                    float hx = xOf (m), hy = autoY (*t->lane, interpolate (keys, m, isLog (*t->lane)).value_or (ka.value), y);
+                    if (std::abs (p.x - hx) <= 9 && std::abs (p.y - hy) <= 9) {
+                        h.kind = Hit::Kind::bend; h.key = ka.id; h.x = hx - 9; h.y = hy - 9; h.w = h.h = 18;
+                        return h;
                     }
                 }
                 return h;
@@ -492,7 +680,13 @@ void Lanes::updateCursor (visage::Point p) {
         if (x <= edge || x >= h.w - edge) cursor = visage::MouseCursor::HorizontalResize;
     } else if (h.kind == Hit::Kind::key) {
         cursor = visage::MouseCursor::Pointing;
+    } else if (h.kind == Hit::Kind::bend) {
+        cursor = visage::MouseCursor::VerticalResize;
     }
+    // The cut tool's guide follows the pointer over a clip.
+    std::optional<std::pair<Uuid, double>> guide;
+    if (h.kind == Hit::Kind::clip && sh.store.tool == Tool::scissors) guide = std::make_pair (h.clip, timeAt (p.x));
+    if (guide != cutHover) { cutHover = guide; redraw(); }
     setCursorStyle (cursor);
     if (hover != hoverClip) { hoverClip = hover; redraw(); }
 }
@@ -503,12 +697,15 @@ void Lanes::mouseMove (const visage::MouseEvent& e) {
     if (mode != Mode::none) return;
     updateCursor (e.position);
     const auto h = hitAt (e.position);
-    hoverHint (hint, h.kind == Hit::Kind::crossfade ? "Crossfade: drag an edge to change its length, drag the middle to move it" : "");
+    hoverHint (hint, h.kind == Hit::Kind::crossfade ? "Crossfade: drag an edge to change its length, the middle to move it, up or down to bend the curves"
+                   : h.kind == Hit::Kind::bend ? "Drag up or down to bend this stretch into a curve. Double-click to straighten it."
+                   : h.kind == Hit::Kind::clip && sh.store.tool == Tool::scissors ? "Click to split the clip here. Right-click removes the shorter side."
+                   : "");
 }
 
 void Lanes::mouseExit (const visage::MouseEvent&) {
     hoverHint (hint, "");
-    if (hoverClip && mode == Mode::none) { hoverClip.reset(); redraw(); }
+    if ((hoverClip || cutHover) && mode == Mode::none) { hoverClip.reset(); cutHover.reset(); redraw(); }
     setCursorStyle (visage::MouseCursor::Arrow);
 }
 
@@ -531,7 +728,12 @@ void Lanes::mouseDown (const visage::MouseEvent& e) {
         case Hit::Kind::clip: {
             auto l = s.project.locateClip (h.clip);
             if (! l) return;
-            if (menuDown) { clipMenu (h.clip, gTrack, e.position); return; }
+            if (menuDown) {
+                // The cut tool's right click removes the shorter side of the clip.
+                if (tool == Tool::scissors) { cutAway (s, h.clip, timeAt (e.position.x)); cutHover.reset(); return; }
+                clipMenu (h.clip, gTrack, e.position);
+                return;
+            }
             origin = s.project.tracks[(size_t) l->first].clips[(size_t) l->second];
             gClip = h.clip;
             select (s, Selection::of (Selection::Kind::clip, h.clip));
@@ -567,6 +769,19 @@ void Lanes::mouseDown (const visage::MouseEvent& e) {
             if (menuDown) { keyMenu (gTrack, gParam, h.key, e.position); return; }
             for (auto& k : t->keys (gParam)) if (k.id == h.key) kOrigin = k;
             mode = Mode::key;
+            redraw();
+            return;
+        }
+        case Hit::Kind::bend: {
+            auto* t = sh.track (*h.row);
+            if (! t || ! t->lane || menuDown) return;
+            gParam = *t->lane;
+            if (e.repeatClickCount() >= 2) { setKeyBend (s, t->id, gParam, h.key, std::nullopt); return; }
+            const auto& keys = t->keys (gParam);
+            for (size_t i = 0; i + 1 < keys.size(); ++i)
+                if (keys[i].id == h.key) { bendA = keys[i].value; bendB = keys[i + 1].value; }
+            bending = h.key;
+            mode = Mode::bend;
             redraw();
             return;
         }
@@ -622,10 +837,22 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
         });
         return;
     }
+    if (mode == Mode::bend && bending) {
+        if (! moved && std::abs (dy) < 1) return;
+        moved = true;
+        // Where the pointer is between the two values, as the bend that puts the curve's middle there.
+        float ya = autoY (gParam, bendA, laneTop), yb = autoY (gParam, bendB, laneTop);
+        if (std::abs (yb - ya) <= 2) return;
+        double v = bendFor ((e.position.y - ya) / (yb - ya));
+        setKeyBend (s, gTrack, gParam, *bending, std::abs (v) < 0.03 ? std::nullopt : std::optional<double> (v), true);
+        return;
+    }
     if (xOrigin && (mode == Mode::crossLeft || mode == Mode::crossRight || mode == Mode::crossSlide)) {
         // Left edge moves B's start, right edge moves A's end, the middle moves both. Fades always match the overlap.
-        if (! moved) { if (std::abs (dx) <= 2) return; moved = true; }
+        if (! moved) { if (std::max (std::abs (dx), std::abs (dy)) <= 2) return; moved = true; }
         const auto& o = *xOrigin;
+        // Up and down bends both curves together.
+        const auto bent = bentShape (o.a.outShape(), -dy);
         double dt = dx / sh.pps;
         double lo = std::min (o.start(), o.earliestStart()), hi = std::max (o.end(), o.latestEnd());
         double st = o.start(), en = o.end();
@@ -636,13 +863,18 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
             st = o.start() + d; en = o.end() + d;
         }
         auto pair = o.applied (st, en);
+        if (bent != o.a.outShape()) {
+            if (bent == FadeShape::equalPower) { pair.first.fadeOutShape.reset(); pair.second.fadeInShape.reset(); }
+            else { pair.first.fadeOutShape = bent; pair.second.fadeInShape = bent; }
+        }
         s.live ([pair] (Project& p) { put (pair, p); });
         return;
     }
     if (! origin || mode == Mode::tool || mode == Mode::none || mode == Mode::lane) return;
     const Clip o = *origin;
     if (! moved) {
-        if (std::abs (mode == Mode::gain ? dy : dx) <= 2) return;
+        const float far = mode == Mode::gain ? std::abs (dy) : mode == Mode::fadeIn || mode == Mode::fadeOut ? std::max (std::abs (dx), std::abs (dy)) : std::abs (dx);
+        if (far <= 2) return;
         moved = true;
         // Everything snapping needs is read before the edit starts.
         snapper.snapped.reset();
@@ -662,8 +894,16 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
         s.live ([=] (Project& p) {
             if (auto l = p.locateClip (id)) {
                 auto& c = p.tracks[(size_t) l->first].clips[(size_t) l->second];
-                if (fin) c.fadeIn = std::min (o.duration - o.fadeOut, std::max (0.0, at - o.start));
-                else c.fadeOut = std::min (o.duration - o.fadeIn, std::max (0.0, o.end() - at));
+                // Sideways sets the length; up and down bends the curve.
+                if (fin) {
+                    c.fadeIn = std::min (o.duration - o.fadeOut, std::max (0.0, at - o.start));
+                    auto bs = bentShape (o.inShape(), -dy);
+                    if (bs == FadeShape::equalPower) c.fadeInShape.reset(); else c.fadeInShape = bs;
+                } else {
+                    c.fadeOut = std::min (o.duration - o.fadeIn, std::max (0.0, o.end() - at));
+                    auto bs = bentShape (o.outShape(), -dy);
+                    if (bs == FadeShape::equalPower) c.fadeOutShape.reset(); else c.fadeOutShape = bs;
+                }
             }
         });
         return;
@@ -693,8 +933,19 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
             c.duration = std::min (longest, std::max (0.05, en - o.start));
             break;
         }
-        case Mode::fadeIn: c.fadeIn = std::min (o.duration - o.fadeOut, std::max (0.0, o.fadeIn + dt)); break;
-        case Mode::fadeOut: c.fadeOut = std::min (o.duration - o.fadeIn, std::max (0.0, o.fadeOut - dt)); break;
+        case Mode::fadeIn: {
+            c.fadeIn = std::min (o.duration - o.fadeOut, std::max (0.0, o.fadeIn + dt));
+            // Dragging the handle up or down bends the curve.
+            auto b = bentShape (o.inShape(), -dy);
+            if (b == FadeShape::equalPower) c.fadeInShape.reset(); else c.fadeInShape = b;
+            break;
+        }
+        case Mode::fadeOut: {
+            c.fadeOut = std::min (o.duration - o.fadeIn, std::max (0.0, o.fadeOut - dt));
+            auto b = bentShape (o.outShape(), -dy);
+            if (b == FadeShape::equalPower) c.fadeOutShape.reset(); else c.fadeOutShape = b;
+            break;
+        }
         default: break;
     }
     std::optional<Uuid> over;
@@ -704,6 +955,7 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
         if (auto l = p.locateClip (id)) {
             auto& k = p.tracks[(size_t) l->first].clips[(size_t) l->second];
             k.start = c.start; k.duration = c.duration; k.offset = c.offset; k.fadeIn = c.fadeIn; k.fadeOut = c.fadeOut;
+            k.fadeInShape = c.fadeInShape; k.fadeOutShape = c.fadeOutShape;
         }
     });
 }
@@ -733,6 +985,11 @@ void Lanes::mouseUp (const visage::MouseEvent& e) {
             if (moved) s.commit();
             redraw();
             break;
+        case Mode::bend:
+            if (moved) s.commit();
+            bending.reset();
+            redraw();
+            break;
         case Mode::crossLeft: case Mode::crossRight: case Mode::crossSlide:
             if (moved) s.commit();
             break;
@@ -750,6 +1007,11 @@ void Lanes::mouseUp (const visage::MouseEvent& e) {
                 s.live ([=] (Project& p) { moveClipToTrack (p, id, to); });
             }
             sh.dropTrack.reset();
+            // Moved or trimmed into a neighbour on its track: the overlap becomes a crossfade.
+            if (moved && (m == Mode::move || m == Mode::left || m == Mode::right)) {
+                auto id = gClip;
+                s.live ([id] (Project& p) { crossfadeOverlaps (id, p); });
+            }
             if (moved) s.commit();
             break;
     }

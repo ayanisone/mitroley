@@ -63,7 +63,12 @@ void TimelineView::updateScale() {
     // The timeline is scaled to the width it last settled at, not the width of this instant: while the window or the
     // side panel is being resized it keeps its scale, and is fitted once when the resizing stops.
     float fit = fitWidth > 0 ? fitWidth : visible;
-    double duration = std::max (1.0, store.project.duration);
+    // Fitting means fitting everything: the film, or the last sound when sound runs on past it.
+    double duration = std::max (1.0, store.project.extent());
+    // Up to four points for every sample of sound, but never a timeline more than three million points wide.
+    zoomCap = std::max (40.0, std::min (192000.0, 3000000.0 / std::max (1.0, store.project.reach())) / std::max (0.001, (fit - 24) / duration));
+    if (! std::isfinite (store.zoom) || store.zoom < 1) store.zoom = 1;
+    if (store.zoom > zoomCap) store.zoom = zoomCap;
     sh->pps = (fit - 24) / duration * store.zoom;
     Project::viewFloor = fit / sh->pps;
 }
@@ -189,15 +194,25 @@ bool TimelineView::mouseWheel (const visage::MouseEvent& e) {
         // Pinch: Ctrl + wheel, which is also what a Windows touchpad sends for a pinch. With Alt it sets track height.
         float d = dy != 0 ? dy : dx;
         if (e.isAltDown()) {
+            // Track height, continuously: the row under the pointer stays under the pointer (TimelineView.rowOffset).
+            const float py = std::max (0.0f, e.position.y - pinnedH);
+            const float before = sh->scrollY + py;
+            const double from = store.vzoom;
             vzoomTarget = clamp (vzoomTarget * std::exp (d * 0.12), 0.75, 3.0);
+            if (! std::isfinite (vzoomTarget)) vzoomTarget = 1;
+            const float after = rowOffset (before, from, vzoomTarget);
             store.vzoom = vzoomTarget;
             changed();
+            targetY = after - py;
+            scrollClock->stop();
+            setScroll (sh->scrollX, targetY);
             return true;
         }
         float x = std::max (0.0f, e.position.x - side);
         zoomX = x;
         zoomTime = (sh->scrollX + x) / sh->pps;
-        zoomTarget = clamp (zoomTarget * std::exp (d * 0.18), 1.0, 40.0);
+        zoomTarget = clamp (zoomTarget * std::exp (d * 0.18), 1.0, zoomCap);
+        if (! std::isfinite (zoomTarget)) zoomTarget = store.zoom;
         // Glides to the zoom the wheel asked for, keeping the moment under the pointer under the pointer.
         zoomClock->run ([this] (double dt) {
             double z = store.zoom;
@@ -236,6 +251,26 @@ bool TimelineView::mouseWheel (const visage::MouseEvent& e) {
         return ! done;
     });
     return true;
+}
+
+float TimelineView::rowOffset (float y, double from, double to) const {
+    // Only track rows change height (bus rows and automation lanes do not, and tracks stop at a least and a most), so
+    // the place is worked out row by row: the same row, the same share of the way down it, before and after.
+    auto height = [] (const Track& t, double z) { return (float) std::min (320.0, std::max (46.0, t.height.value_or ((double) Metrics::track) * z)); };
+    float before = 0, after = 0;
+    auto pass = [&] (float a, float b) -> std::optional<float> {
+        if (y < before + a) return after + (y - before) / std::max (1.0f, a) * b;
+        before += a; after += b;
+        return {};
+    };
+    for (auto& r : sh->layout.rows) {
+        if (r.kind == RowBox::Kind::track) {
+            if (auto* t = sh->track (r)) { if (auto v = pass (height (*t, from), height (*t, to))) return *v; continue; }
+        }
+        if (r.kind == RowBox::Kind::master) break;
+        if (auto v = pass (r.h, r.h)) return *v;
+    }
+    return after + (y - before);
 }
 
 void TimelineView::zoomAt (double zoom, float x) {

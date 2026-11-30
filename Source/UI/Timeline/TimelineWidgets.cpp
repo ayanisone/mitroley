@@ -6,11 +6,11 @@ namespace mt::tl {
 
 // MARK: - Glass
 
-Glass::Glass() { syncGlass(); }
+Glass::Glass (bool t) : tint (t) { syncGlass(); }
 
 void Glass::syncGlass() {
-    bool want = Theme::glass();
-    if (want == frosted) return;
+    bool want = Theme::glass() && ! tint;
+    if (want == frosted) { if (tint) redraw(); return; }
     frosted = want;
     if (want) {
         if (! blur) blur = std::make_unique<visage::BlurPostEffect>();
@@ -23,6 +23,16 @@ void Glass::syncGlass() {
 }
 
 void Glass::drawGlass (visage::Canvas& c, float x, float y, float w, float h) {
+    if (tint) {
+        // Solid: nothing of the timeline or the picture shows through it.
+        if (Theme::glass()) {
+            c.setColor (vc (Theme::current().bg));
+            c.fill (x, y, w, h);
+            c.setColor (vc (Theme::current().panel.opacity (0.9)));
+        } else c.setColor (vc (Theme::panel()));
+        c.fill (x, y, w, h);
+        return;
+    }
     c.setColor (vc (frosted ? Theme::current().panel.opacity (0.62) : Theme::panel()));
     c.fill (x, y, w, h);
 }

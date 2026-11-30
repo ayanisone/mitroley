@@ -46,6 +46,8 @@ private:
     void setScroll (float x, float y);
     void scrolled();
     void zoomAt (double zoom, float x);
+    /// Where a point `y` down the rows at one track-height factor ends up at another.
+    float rowOffset (float y, double from, double to) const;
     void followPlayhead();
 
     std::unique_ptr<tl::Shared> sh;
@@ -63,6 +65,8 @@ private:
     float targetX = 0, targetY = 0;
     // Ctrl + wheel (and a touchpad pinch, which Windows sends as one) zooms about the pointer.
     double zoomTarget = 1, vzoomTarget = 1;
+    /// How far in the timeline can be zoomed, as a multiple of fitting it in the window (Store.zoomCap).
+    double zoomCap = 40;
     float zoomX = 0;
     double zoomTime = 0;
     bool playing = false;

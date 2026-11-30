@@ -30,6 +30,9 @@ struct Keyframe {
     double time = 0, value = 0;
     /// nil = straight line, "hold" = stay then jump (cuts), "smooth" = ease in and out.
     std::optional<std::string> curve;
+    /// How far the stretch to the next keyframe is bent, -1..1. 0 or nil = straight. Above 0 it stays near this
+    /// keyframe's value and moves late; below 0 it moves early and settles into the next one.
+    std::optional<double> bend;
     Json raw;
 };
 
@@ -95,6 +98,9 @@ enum class FadeShape : uint8_t { equalPower = 0, linear = 1, sCurve = 2, slow = 
 std::string toString (FadeShape);
 FadeShape fadeShapeFrom (const std::string&);
 std::string title (FadeShape);
+/// From the curve that stays quiet longest to the one that gets loud soonest, for dragging a fade up or down.
+/// `bent` gives the curve `points` of upward drag away from `s` (18 pt a step).
+FadeShape bentShape (FadeShape s, double points);
 inline float fadeGain (FadeShape s, float t) {
     t = clamp (t, 0.0f, 1.0f);
     switch (s) {
@@ -353,6 +359,11 @@ struct Project {
 inline double dbToLinear (double db) { return db <= -80 ? 0 : std::pow (10.0, db / 20); }
 inline double linearToDb (double g) { return g <= 0.0001 ? -80 : 20 * std::log10 (g); }
 std::optional<double> interpolate (const std::vector<Keyframe>& keys, double t, bool log = false);
+/// Clips on one track that overlap the clip `id` get a crossfade the length of the overlap, keeping their curves
+/// (Store.crossfadeOverlaps: a clip moved or trimmed into its neighbour).
+void crossfadeOverlaps (Project&, const Uuid& clip);
+/// Cuts a clip at `t` and keeps its longer side (Store.cutAway). False when `t` is not inside it.
+bool cutAway (Clip&, double t);
 
 std::string timecode (double t, double fps);
 std::string shortTime (double t);

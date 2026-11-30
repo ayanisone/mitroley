@@ -53,39 +53,51 @@ void Workers::add (std::function<void()> job) {
 
 PeakCache& PeakCache::shared() { static PeakCache cache; return cache; }
 
-PeakCache::Peaks PeakCache::peaks (const Path& f) {
-    auto key = utf8 (f);
+PeakCache::Waves PeakCache::wave (const Path& f, double rate) {
+    auto key = utf8 (f) + "@" + std::to_string ((int) rate);
     std::lock_guard<std::mutex> g (lock);
     if (auto it = ready.find (key); it != ready.end()) return it->second;
-    if (working.insert (key).second) workers.add ([this, f] { build (f); });
+    if (working.insert (key).second) workers.add ([this, f, rate, key] { build (f, rate, key); });
     return nullptr;
 }
 
 void PeakCache::forget (const Path& f) {
     std::lock_guard<std::mutex> g (lock);
-    ready.erase (utf8 (f));
+    auto prefix = utf8 (f) + "@";
+    for (auto it = ready.begin(); it != ready.end();) it = it->first.rfind (prefix, 0) == 0 ? ready.erase (it) : std::next (it);
 }
 
-void PeakCache::build (Path f) {
-    auto out = std::make_shared<std::vector<float>>();
-    if (auto a = Media::decodeAudio (f)) {
-        // As AudioCache.peaks: every 1/200 s, the loudest of every fourth sample of the mono sum.
-        const size_t n = a->left.size(), step = (size_t) (Media::sampleRate / peaksPerSecond);
-        out->assign (std::max<size_t> (1, n / step), 0.0f);
-        for (size_t i = 0; i < out->size(); ++i) {
-            float m = 0;
+void PeakCache::build (Path f, double rate, std::string key) {
+    auto out = std::make_shared<Wave>();
+    out->rate = rate;
+    if (auto b = AudioCache::shared().buffer (f); b && b->frames() > 0) {
+        out->buffer = b;
+        const size_t n = (size_t) b->frames(), step = std::max<size_t> (4, (size_t) (AudioCache::sampleRate / rate));
+        const size_t count = std::max<size_t> (1, n / step);
+        out->lo.assign (count, 0); out->hi.assign (count, 0); out->bands.assign (count, { 0, 0, 0 });
+        // Two gentle filters split the sound into lows, middle and highs (AudioCache.bands).
+        const float a1 = (float) (1 - std::exp (-2 * 3.14159265358979 * 200 / AudioCache::sampleRate));
+        const float a2 = (float) (1 - std::exp (-2 * 3.14159265358979 * 2500 / AudioCache::sampleRate));
+        float lp1 = 0, lp2 = 0;
+        for (size_t i = 0; i < count; ++i) {
+            float lo = std::numeric_limits<float>::max(), hi = -lo;
+            std::array<float, 3> m { 0, 0, 0 };
             const size_t base = i * step;
-            for (size_t j = 0; j < step && base + j < n; j += 4) {
-                float v = std::abs (a->left[base + j] + a->right[base + j]) * 0.5f;
-                if (v > m) m = v;
+            for (size_t j = 0; j < step && base + j < n; ++j) {
+                float x = (b->l[base + j] + b->r[base + j]) * 0.5f;
+                lo = std::min (lo, x); hi = std::max (hi, x);
+                lp1 += a1 * (x - lp1);
+                lp2 += a2 * (x - lp2);
+                m[0] = std::max (m[0], std::abs (lp1)); m[1] = std::max (m[1], std::abs (lp2 - lp1)); m[2] = std::max (m[2], std::abs (x - lp2));
             }
-            (*out)[i] = m;
+            if (lo > hi) lo = hi = 0;
+            out->lo[i] = lo; out->hi[i] = hi; out->bands[i] = m;
         }
     }
     {
         std::lock_guard<std::mutex> g (lock);
-        ready[utf8 (f)] = out;
-        working.erase (utf8 (f));
+        ready[key] = out;
+        working.erase (key);
     }
     notify();
 }
