@@ -23,10 +23,16 @@ Store::Store() {
     browser = s.flag ("browser", false);
     theme = s.string ("theme", "ember");
     if (auto f = mixFormatFrom (s.string ("defaultMixFormat"))) project.mixFormat = *f;
+    returnOnStop = s.flag ("returnOnStop", false);
+    for (auto& line : split (s.string ("openTabs"), '\n')) {
+        std::error_code ec;
+        if (! trim (line).empty() && std::filesystem::exists (pathFrom (line) / "project.json", ec)) tabs.push_back (pathFrom (line));
+    }
 
     folder = documentsFolder() / "momolay" / "Untitled";
     engineImpl = makeEngine();
     engineImpl->update (project, folder, true);
+    engineImpl->setReturnOnStop (returnOnStop);
 }
 
 Store::~Store() {
@@ -133,6 +139,7 @@ bool Store::open (const Path& f) {
     undoStack.clear(); redoStack.clear(); gestureStart.reset();
     selection = {};
     prefs->set ("lastSession", utf8 (f));
+    addCurrentTab();
     engineImpl->update (project, folder, true);
     changed();
     return true;
@@ -157,6 +164,56 @@ void Store::setFilmOnly (bool on) {
     filmOnly = on;
     engineImpl->setFilmOnly (on);
     changed();
+}
+
+void Store::setReturnOnStop (bool on) {
+    returnOnStop = on;
+    prefs->set ("returnOnStop", on);
+    prefs->save();
+    engineImpl->setReturnOnStop (on);
+    changed();
+}
+
+double Store::arrangementTint() const { return std::clamp (prefs->number ("laneTint", 0), 0.0, 1.0); }
+
+void Store::setArrangementTint (double v) {
+    prefs->set ("laneTint", std::clamp (v, 0.0, 1.0));
+    prefs->save();
+    changed();
+}
+
+namespace {
+bool samePlace (const Path& a, const Path& b) {
+    std::error_code ec;
+    return equalsIgnoringCase (utf8 (std::filesystem::absolute (a, ec).lexically_normal()), utf8 (std::filesystem::absolute (b, ec).lexically_normal()));
+}
+}
+
+bool Store::isCurrent (const Path& tab) const { return ! folder.empty() && samePlace (tab, folder); }
+
+static void keepTabs (Settings& s, const std::vector<Path>& tabs) {
+    std::string joined;
+    for (auto& t : tabs) { if (! joined.empty()) joined += '\n'; joined += utf8 (t); }
+    s.set ("openTabs", joined);
+    s.save();
+}
+
+void Store::addCurrentTab() {
+    if (folder.empty()) return;
+    for (auto& t : tabs) if (samePlace (t, folder)) return;
+    std::error_code ec;
+    tabs.push_back (std::filesystem::absolute (folder, ec));
+    keepTabs (*prefs, tabs);
+}
+
+void Store::replaceTab (const Path& from, const Path& to) {
+    for (auto& t : tabs) if (samePlace (t, from)) t = to;
+    keepTabs (*prefs, tabs);
+}
+
+void Store::removeTab (const Path& tab) {
+    std::erase_if (tabs, [&] (const Path& t) { return samePlace (t, tab); });
+    keepTabs (*prefs, tabs);
 }
 
 void Store::capturePluginStates() {
@@ -188,6 +245,7 @@ void Store::newSession (const Path& f) {
     undoStack.clear(); redoStack.clear(); gestureStart.reset();
     selection = {};
     save();
+    addCurrentTab();
     engineImpl->update (project, folder, true);
     changed();
 }

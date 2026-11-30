@@ -7,6 +7,7 @@
 #include "UI/Timeline/TimelineEdits.h"
 #include "UI/Wiring.h"
 #include "UI/FileMenu.h"
+#include "UI/SessionTabs.h"
 #include "UI/Library/LibraryView.h"
 #include "UI/Inspector/Inspector.h"
 #include "UI/Sheets/Sheet.h"
@@ -197,7 +198,7 @@ private:
 MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme), Look::init (s), s)), browser (GlassPanel::Kind::panel),
     timeline (GlassPanel::Kind::panel), side (GlassPanel::Kind::panel), picture (s), dock (s),
     pictureHandle (std::make_unique<Handle> (true)), dockHandle (std::make_unique<Handle> (true)), browserHandle (std::make_unique<Handle> (false)),
-    toolbar (std::make_unique<Toolbar> (s)), toast (std::make_unique<Toast>()) {
+    toolbar (std::make_unique<Toolbar> (s)), tabs (std::make_unique<SessionTabs> (s)), toast (std::make_unique<Toast>()) {
     theme = store.theme;
     setTitle ("momolay");
     setAcceptsKeystrokes (true);
@@ -208,7 +209,7 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
 
     addChild (&flag);
     for (visage::Frame* f : std::initializer_list<visage::Frame*> { &picture, &timeline, &dock, &browser, &side, pictureHandle.get(), dockHandle.get(),
-                                                                    browserHandle.get(), toolbar.get(), toast.get(), &hints, &bubble })
+                                                                    browserHandle.get(), toolbar.get(), tabs.get(), toast.get(), &hints, &bubble })
         addChild (f);
 
     // The library: down the left side, and docked under the timeline. Both drag sounds onto the timeline.
@@ -326,9 +327,10 @@ void MainWindow::storeChanged() {
     }
     const bool glass = Theme::glass();
     flag.refresh();
-    for (GlassPanel* g : std::initializer_list<GlassPanel*> { &browser, &timeline, &side, &dock, toolbar.get(), &picture.transport(), &picture.tools() })
+    for (GlassPanel* g : std::initializer_list<GlassPanel*> { &browser, &timeline, &side, &dock, toolbar.get(), tabs.get(), &picture.transport(), &picture.tools() })
         g->refreshLook();
     toolbar->refresh();
+    tabs->redraw();
     if (store.toast && store.toast->at != toast->shownAt) toast->show (*store.toast, width());
     auto t = store.project.name.empty() || store.project.name == "Untitled" ? std::string ("momolay") : store.project.name + " \xc2\xb7 momolay";
     if (t != title) { title = t; setTitle (t); }
@@ -383,6 +385,14 @@ void MainWindow::layout() {
     flag.setPanes (x, right, pictureH);
     const float tw = toolbar->idealWidth();
     toolbar->setBounds (std::round (W - 10 - tw), 6, tw, Toolbar::h);
+    // The tabs sit at the top centre of the picture, clear of the toolbar; hidden when there is no room for them.
+    {
+        const float limit = std::min (right, W - 10 - tw) - 10;
+        const float ww = std::min (tabs->idealWidth(), std::max (0.0f, limit - x - 10));
+        const float tx = std::clamp (std::round (x + cw / 2 - ww / 2), x + 10, std::max (x + 10, limit - ww));
+        tabs->setVisible (! store.tabs.empty() && ww >= 80 && ! store.pictureOut);
+        tabs->setBounds (tx, 6, ww, SessionTabs::h);
+    }
     hints.place (W, H);
     if (versions) {
         versions->setVisible (versions->wanted() && ! store.pictureOut);

@@ -16,6 +16,7 @@ class SheetLayer;
 class RoomWindow;
 class VersionSwitch;
 class ClaudeHost;
+class SessionTabs;
 namespace Extras { class Splash; class CrashBar; }
 
 /// The whole window (MainView.swift): the backdrop behind everything; the library browser down the left; the picture
@@ -67,6 +68,7 @@ private:
     DockPanel dock;
     std::unique_ptr<Handle> pictureHandle, dockHandle, browserHandle;
     std::unique_ptr<Toolbar> toolbar;
+    std::unique_ptr<SessionTabs> tabs;   // the open sessions, top centre (MainView.swift's SessionTabs)
     std::unique_ptr<Toast> toast;
     HintBox hints;
     ValueBubble bubble;

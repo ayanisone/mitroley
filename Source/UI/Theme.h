@@ -14,7 +14,7 @@ struct Colour {
     constexpr explicit Colour (uint32_t argb) : value (argb) {}
     static Colour rgb (double r, double g, double b, double a = 1);
     static Colour hex (uint32_t rgb) { return Colour (0xff000000u | rgb); }
-    /// Hue, saturation and brightness all 0…1, as SwiftUI's Color(hue:saturation:brightness:).
+    /// Hue, saturation and brightness all 0â€¦1, as SwiftUI's Color(hue:saturation:brightness:).
     static Colour hsb (double h, double s, double b, double a = 1);
     constexpr uint32_t argb() const { return value; }
     float alpha() const { return (float) (value >> 24) / 255.0f; }
@@ -23,7 +23,7 @@ struct Colour {
     float blue() const { return (float) (value & 0xff) / 255.0f; }
     /// The same colour at this opacity (SwiftUI .opacity: multiplies the alpha it already has).
     Colour opacity (double a) const;
-    /// Mixes towards another colour, t = 0…1.
+    /// Mixes towards another colour, t = 0â€¦1.
     Colour mix (Colour other, double t) const;
     bool operator== (const Colour&) const = default;
 };
@@ -49,6 +49,10 @@ namespace Theme {
     /// How sliders are coloured: "gradient" (the track's colour, fading in), "accent" or "classic".
     std::string controls();
     void setControls (const std::string&);
+    /// The arrangement background choices (Theme.Look.tints): how much the lanes are tinted with the theme's dark,
+    /// from see-through to solid. The chosen one is Store::arrangementTint().
+    struct Tint { const char* name; double value; };
+    inline constexpr std::array<Tint, 5> tints { { { "See-through", 0 }, { "Light Tint", 0.35 }, { "Medium Tint", 0.6 }, { "Dark", 0.85 }, { "Solid", 1 } } };
 
     inline Colour bg() { return current().bg; }
     /// With a picture hung behind the window the panels are smoked glass, so its movement reads through them.
