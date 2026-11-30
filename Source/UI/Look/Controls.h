@@ -70,6 +70,17 @@ private:
     std::optional<Icon> icon;
 };
 
+/// Shows or hides the cables under the mixer's strips (Mixer.swift CablesSwitch, 3989371): the "showCables" setting.
+/// Hidden, routing still works from each strip's output menu. `changed` runs after a flip (to tell the store).
+class CablesSwitch : public Pressable {
+public:
+    CablesSwitch();
+    static bool on();
+    std::function<void()> changed;
+    float idealWidth() const;
+    void draw (visage::Canvas&) override;
+};
+
 /// A symbol you click. With a disc, it sits on a faint circle (the play button).
 class IconButton : public Pressable {
 public:

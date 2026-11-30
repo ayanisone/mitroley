@@ -8,6 +8,8 @@
 
 namespace mt {
 
+class CablesSwitch;
+
 namespace mixer {
 class ConsoleMixer;
 class CardsMixer;
@@ -55,6 +57,7 @@ private:
     std::unique_ptr<mixer::ConsoleMixer> console;
     std::unique_ptr<mixer::CardsMixer> cards;
     std::unique_ptr<mixer::StyleSwitch> switcher;
+    std::unique_ptr<CablesSwitch> cablesSwitch;
     std::unique_ptr<mixer::BubbleLayer> bubble;
     std::unique_ptr<mixer::PopoverLayer> layer;
     visage::Palette palette;

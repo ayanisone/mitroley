@@ -125,6 +125,8 @@ namespace Look {
         if (! prefs) return;
         const char* names[] = { "auto", "smooth", "light", "still" };
         prefs->set ("motionLevel", names[(int) m]);
+        // Kept at once (Flag.swift Choice, 0d9310b): the tick, the picker and the backdrop change in the same moment.
+        prefs->save();
     }
 
     Motion automaticMotion() {

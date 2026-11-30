@@ -1,5 +1,5 @@
-// The dock under the timeline (MainView.swift DockPanel): the mixer or the library, with a header to switch between
-// them, the mixer's look (Console or Cards), a button to move it into a window of its own, and one to close it.
+// The dock under the timeline (MainView.swift DockPanel): the mixer only since 3989371 (the library has its own place
+// down the left side), with a header holding its title, the cables switch, the mixer's look (Console or Cards), a button to move it into a window of its own, and one to close it.
 #pragma once
 #include "Controls.h"
 #include "Glass.h"
@@ -28,7 +28,7 @@ public:
 private:
     Store& store;
     int token = 0;
-    SegmentedPill which { { "Mixer", "Library" }, 70, 24, 11.5f };
+    CablesSwitch cables;
     PillButton style;
     IconButton popOut { Icon::popOut, 11 }, close { Icon::xmark, 10 };
     visage::Frame body;   // a cached layer: the backdrop moving behind never redraws the mixer

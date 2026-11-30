@@ -11,6 +11,7 @@
 #include "EngineAPI.h"
 #include "MixGraph.h"
 #include "DSP/BusDynamics.h"
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -132,6 +133,17 @@ public:
         if (it == editors.end()) return;
         if (auto* u = unitFor (*graph, slot)) u->closeEditor();
         editors.erase (it);
+    }
+
+    void rest() override {
+        std::lock_guard<std::mutex> g (mutex);
+        pauseDevice();
+        idle = 0;
+    }
+
+    double load() const override {
+        std::lock_guard<std::mutex> g (mutex);
+        return deviceRunning ? (double) callbackLoad.load (std::memory_order_relaxed) : -1.0;
     }
 
     void play (double from) override {
@@ -308,6 +320,7 @@ private:
 
     /// miniaudio's thread: interleaved stereo float at 48 kHz.
     void render (float* out, int frames) {
+        const auto began = std::chrono::steady_clock::now();
         int done = 0;
         while (done < frames) {
             const int n = std::min (MixGraph::block, frames - done);
@@ -316,6 +329,12 @@ private:
             for (int i = 0; i < n; ++i) { o[2 * i] = renderL[(size_t) i]; o[2 * i + 1] = renderR[(size_t) i]; }
             done += n;
         }
+        // The share of this callback's time the work took, eased so the monitor reads steadily (a resource monitor
+        // figure, not a guarantee: WASAPI's own buffering sits on top).
+        const double took = std::chrono::duration<double> (std::chrono::steady_clock::now() - began).count();
+        const float share = frames > 0 ? (float) (took * kRate / frames) : 0.0f;
+        const float was = callbackLoad.load (std::memory_order_relaxed);
+        callbackLoad.store (share > was ? share : was + (share - was) * 0.05f, std::memory_order_relaxed);
     }
 
     /// One block of 48 kHz output: the mix, the master bus, the meters, then the film's own sound and any audition.
@@ -488,6 +507,7 @@ private:
     ma_device device {};
     bool deviceReady = false, deviceRunning = false;
     std::vector<float> renderL, renderR;
+    std::atomic<float> callbackLoad { 0 };
 
     std::unique_ptr<MixGraph> graph;
     SpinLock graphLock;                 // the audio thread only try-locks it

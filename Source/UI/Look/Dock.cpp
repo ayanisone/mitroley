@@ -15,8 +15,8 @@ public:
 DockPanel::DockPanel (Store& s) : GlassPanel (Kind::panel), store (s) {
     setEdges (false, true, false, false);
     body.setCached (true);
-    for (visage::Frame* f : std::initializer_list<visage::Frame*> { &body, &which, &style, &popOut, &close }) addChild (f);
-    which.onSelect = [this] (int i) { store.dock = i == 0 ? "mixer" : "library"; if (store.dock == "library") store.browser = false; store.changed(); };
+    for (visage::Frame* f : std::initializer_list<visage::Frame*> { &body, &cables, &style, &popOut, &close }) addChild (f);
+    cables.changed = [this] { store.changed(); };
     style.onClick = [this] {
         if (auto* p = Look::settings()) p->set ("mixerStyle", p->string ("mixerStyle", "console") == "console" ? "classic" : "console");
         store.changed();
@@ -25,7 +25,7 @@ DockPanel::DockPanel (Store& s) : GlassPanel (Kind::panel), store (s) {
     popOut.setColour (vc (Theme::secondary()));
     popOut.setPressScale (0.9f);
     popOut.setHoverPlate (true);
-    popOut.onClick = [this] { if (onPopOut) onPopOut (store.dock.empty() ? "mixer" : store.dock); };
+    popOut.onClick = [this] { if (onPopOut) onPopOut ("mixer"); };
     Hints::attach (popOut, "Move this into a window of its own");
     close.setColour (vc (Theme::secondary()));
     close.setPressScale (0.9f);
@@ -56,8 +56,8 @@ void DockPanel::setLibrary (std::unique_ptr<visage::Frame> f) {
 }
 
 std::unique_ptr<visage::Frame> DockPanel::takeContent (std::string& w) {
-    w = store.dock == "library" ? "library" : "mixer";
-    auto& slot = w == "library" ? library : mixer;
+    w = "mixer";
+    auto& slot = mixer;
     if (slot) body.removeChild (slot.get());
     return std::move (slot);
 }
@@ -67,8 +67,9 @@ void DockPanel::putBack (const std::string& w, std::unique_ptr<visage::Frame> f)
 }
 
 void DockPanel::refresh() {
-    const bool lib = store.dock == "library";
-    which.setSelected (lib ? 1 : 0);
+    // Only the mixer lives here now (MainView.swift, 3989371); the library is down the left side.
+    const bool lib = false;
+    cables.redraw();
     auto look = Look::settings() ? Look::settings()->string ("mixerStyle", "console") : std::string ("console");
     style.setText (look == "console" ? "Console" : "Cards");
     style.setVisible (! lib);
@@ -82,13 +83,14 @@ void DockPanel::refresh() {
 void DockPanel::resized() {
     GlassPanel::resized();
     const float top = 1, cy = top + headerHeight / 2;
-    which.setBounds (10, std::round (cy - which.idealHeight() / 2), which.idealWidth(), which.idealHeight());
     float x = width() - 10 - 26;
     close.setBounds (x, cy - 12, 26, 24);
     x -= 26;
     popOut.setBounds (x, cy - 12, 26, 24);
     const float sw = std::ceil (textWidth (style.isVisible() ? (Look::settings() && Look::settings()->string ("mixerStyle", "console") != "console" ? "Cards" : "Console") : "", 11)) + 16;
-    style.setBounds (x - 10 - sw, cy - 11, sw, 22);
+    style.setBounds (x - 10 - sw, cy - 12, sw, 24);
+    const float cw = cables.idealWidth();
+    cables.setBounds (style.x() - 8 - cw, cy - 12, cw, 24);
     const float bodyY = top + headerHeight + 1;
     body.setBounds (0, bodyY, width(), std::max (0.0f, height() - bodyY));
     for (auto* f : { mixer.get(), library.get() })
@@ -97,6 +99,7 @@ void DockPanel::resized() {
 
 void DockPanel::draw (visage::Canvas& c) {
     GlassPanel::draw (c);
+    drawText (c, "Mixer", 12, true, vc (Theme::secondary()), 14, 1, 80, headerHeight, visage::Font::kLeft);
     c.setColor (vc (Theme::line()));
     c.fill (0, 1 + headerHeight, width(), 1);
 }

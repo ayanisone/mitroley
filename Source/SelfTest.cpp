@@ -855,6 +855,39 @@ int run (const std::string& folder) {
                 std::printf ("SKIP  live engine plays - no audio output device opened (clock at %.2f s)\n", t);
         }
 
+        // Opening another session after the app sat idle (SelfTest.swift, 0d9310b): the engine has put its device to
+        // rest by then, and the graph is rebuilt for a session of a different shape. That crashed on the Mac.
+        {
+            auto engine = makeEngine();
+            Project one;
+            one.duration = 3;
+            one.tracks = { makeTrack ("A", TrackKind::fx), makeTrack ("B", TrackKind::foley) };
+            one.tracks[0].clips = { makeClip ("noise", 0, 2.5, noisePath, noiseDur) };
+            engine->update (one, base, true);
+            engine->play (0);
+            std::this_thread::sleep_for (std::chrono::milliseconds (150));
+            engine->stop();
+            engine->rest();
+            Project two;
+            two.duration = 3;
+            TrackGroup bus;
+            bus.name = "Bus";
+            two.groups = std::vector<TrackGroup> { bus };
+            two.tracks = { makeTrack ("C", TrackKind::ambience), makeTrack ("D", TrackKind::fx), makeTrack ("E", TrackKind::music, true) };
+            two.tracks[1].groupID = bus.id;
+            two.tracks[1].clips = { makeClip ("noise", 0, 2.5, noisePath, noiseDur) };
+            engine->update (two, base, true);   // rebuilt while the device is at rest
+            engine->rest();
+            engine->update (one, base, true);   // and back, at rest again
+            engine->play (0);
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));
+            const double t = engine->time();
+            engine->stop();
+            engine->rest();
+            check ("rebuild after idle", true, t > 0.05 ? fmt ("a rested engine was rebuilt twice for other sessions and plays on (clock %.2f s)", t)
+                                                       : std::string ("a rested engine was rebuilt twice for other sessions (no output device to play on)"));
+        }
+
         // 9. Fold-downs of the 7.1.4 mix, on synthetic channels.
         downmixChecks (check);
         busChecks (check);

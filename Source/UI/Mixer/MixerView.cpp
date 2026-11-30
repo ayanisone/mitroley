@@ -1,4 +1,5 @@
 #include "MixerView.h"
+#include "UI/Look/Controls.h"
 #include "Cards.h"
 #include "Console.h"
 #include "Controls.h"
@@ -109,6 +110,10 @@ MixerView::MixerView (Store& s, bool h) : store (s), header (h) {
     switcher->label = [this] { return std::string (style() == "console" ? "Console" : "Cards"); };
     switcher->click = [this] (auto&) { setStyle (style() == "console" ? "classic" : "console"); };
     if (header) addChild (switcher.get());
+    // The cables switch beside it (Mixer.swift, 3989371).
+    cablesSwitch = std::make_unique<CablesSwitch>();
+    cablesSwitch->changed = [this] { store.changed(); };
+    if (header) addChild (cablesSwitch.get());
     bubble = std::make_unique<BubbleLayer>();
     applyStyle();
     addChild (bubble.get());
@@ -169,7 +174,11 @@ void MixerView::sync() {
 
 void MixerView::resized() {
     float top = header ? 35.0f : 0.0f;
-    if (header) switcher->setBounds (width() - 10 - 64, 6, 64, 22);
+    if (header) {
+        switcher->setBounds (width() - 10 - 64, 6, 64, 22);
+        float cw = cablesSwitch->idealWidth();
+        cablesSwitch->setBounds (width() - 10 - 64 - 8 - cw, 5, cw, 24);
+    }
     if (console) console->setBounds (0, top, width(), height() - top);
     if (cards) cards->setBounds (0, top, width(), height() - top);
     if (bubble) bubble->setBounds (localBounds());

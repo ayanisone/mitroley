@@ -75,21 +75,32 @@ public:
     explicit Handle (bool upDown) : vertical (upDown) {}
     std::function<void()> onStart, onReset;
     std::function<void (float)> onDrag;
-    void mouseEnter (const visage::MouseEvent&) override { setCursorStyle (vertical ? visage::MouseCursor::VerticalResize : visage::MouseCursor::HorizontalResize); }
-    void mouseExit (const visage::MouseEvent&) override { if (! down) setCursorStyle (visage::MouseCursor::Arrow); }
+    /// Moves the grip off the true edge to where the eye sees the line (MainView.swift PaneHandle nudge, 3989371).
+    float nudge = 0;
+    // A small grip, always faintly there to show where to grab, brighter under the pointer. Nothing else lights up
+    // (MainView.swift PaneHandle, 0d9310b).
+    void draw (visage::Canvas& c) override {
+        const bool lit = hot || down;
+        c.setColor (white (lit ? 0.95f : 0.3f));
+        if (vertical) c.roundedRectangle (width() / 2 - 20, height() / 2 - 2 + nudge, 40, 4, 2);
+        else c.roundedRectangle (width() / 2 - 2 + nudge, height() / 2 - 20, 4, 40, 2);
+    }
+    void mouseEnter (const visage::MouseEvent&) override { hot = true; redraw(); setCursorStyle (vertical ? visage::MouseCursor::VerticalResize : visage::MouseCursor::HorizontalResize); }
+    void mouseExit (const visage::MouseEvent&) override { hot = false; redraw(); if (! down) setCursorStyle (visage::MouseCursor::Arrow); }
     void mouseDown (const visage::MouseEvent& e) override {
         if (e.repeatClickCount() == 2) { if (onReset) onReset(); return; }
         down = true;
+        redraw();
         start = vertical ? e.windowPosition().y : e.windowPosition().x;
         if (onStart) onStart();
     }
     void mouseDrag (const visage::MouseEvent& e) override {
         if (down && onDrag) onDrag ((vertical ? e.windowPosition().y : e.windowPosition().x) - start);
     }
-    void mouseUp (const visage::MouseEvent&) override { down = false; }
+    void mouseUp (const visage::MouseEvent&) override { down = false; redraw(); }
 
 private:
-    bool vertical, down = false;
+    bool vertical, down = false, hot = false;
     float start = 0;
 };
 
@@ -234,6 +245,7 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
 
     // One handle resizes picture against timeline.
     auto tlStart = std::make_shared<float> (0.0f);
+    pictureHandle->nudge = 1.5f;   // the timeline starts with a 2 pt coloured band
     pictureHandle->onStart = [this, tlStart] { *tlStart = timeline.height() - 1; };
     pictureHandle->onDrag = [this, tlStart] (float d) { timelineHeight = std::max (180.0f, *tlStart - d); layout(); };
     auto dockStart = std::make_shared<float> (0.0f);

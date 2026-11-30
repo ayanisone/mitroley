@@ -451,4 +451,40 @@ void drawWaterDrop (visage::Canvas& c, float cx, float cy, float w, float h, boo
     c.roundedRectangle (cx - size * 0.16f - gw / 2, cy - size * 0.3f - gh / 2, gw, gh, gh / 2);
 }
 
+// MARK: - Cables switch
+
+CablesSwitch::CablesSwitch() {
+    onClick = [this] {
+        if (auto* p = Look::settings()) { p->set ("showCables", ! on()); p->save(); }
+        redraw();
+        if (changed) changed();
+    };
+    Hints::attach (*this, [this] {
+        return std::string (on() ? "Hide the cables under the strips. Routing still works from each strip's output menu."
+                                 : "Show the cables under the strips, to route by hand.");
+    });
+}
+
+bool CablesSwitch::on() { auto* p = Look::settings(); return p ? p->flag ("showCables", true) : true; }
+
+float CablesSwitch::idealWidth() const { return std::ceil (textWidth ("Cables", 11)) + 9 * 2 + 15; }
+
+void CablesSwitch::draw (visage::Canvas& c) {
+    const bool lit = on();
+    const float k = scale(), w = width() * k, h = std::min (height(), 24.0f) * k;
+    const float x = (width() - w) / 2, y = (height() - h) / 2, a = fade();
+    auto fill = lit ? vc (Theme::accent().opacity (0.3)) : vc (Theme::raised().mix (Colour::hex (0xffffff), hover ? 0.03 : 0.0));
+    c.setColor (fill.withAlpha (fill.alpha() * a));
+    c.roundedRectangle (x, y, w, h, h / 2);
+    auto ink = lit ? white (a) : vc (Theme::tertiary()).withAlpha (a);
+    // A small cable: a curve from the top left down to the bottom right, with a plug at each end.
+    float ix = x + 9, iy = y + h / 2;
+    c.setColor (ink);
+    c.circle (ix - 1.2f, iy - 4.7f, 2.4f);
+    c.circle (ix + 8.8f, iy + 2.3f, 2.4f);
+    c.segment (ix, iy - 3.5f, ix + 5, iy, 1.2f, true);
+    c.segment (ix + 5, iy, ix + 10, iy + 3.5f, 1.2f, true);
+    c.text ("Cables", uiFont (11 * k, false), visage::Font::kLeft, ix + 15, y, w, h);
+}
+
 } // namespace mt

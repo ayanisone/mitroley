@@ -8,6 +8,15 @@
 #include <set>
 #include <thread>
 
+namespace {
+/// What the browser shows beside each sound (Library.swift, 3989371): its note, shape, tone and length, each switchable
+/// from the browser's list menu. Kept in Settings as browserNote, browserShape, browserTone and browserLength.
+bool showDetail (const char* key, bool fallback) {
+    auto* p = mt::Look::settings();
+    return p ? p->flag (key, fallback) : fallback;
+}
+}
+
 namespace mt {
 
 namespace {
@@ -372,10 +381,27 @@ public:
         }
         if (playing) tl::Icon::draw (c, tl::Icon::waveform, x + 7 + 5, y + 6, 13, accent (1));
         else LibraryDraw::envelope (c, item.envelope, accent (picked ? 0.9f : 0.5f), x + 7, y + 6, 22, 13);
-        const auto len = shortTime (item.duration);
-        const float lw = std::ceil (textWidth (len, 10.5f)) + 2;
-        say (c, item.name, 12, picked, picked ? white (1) : ink (0.86f), x + 7 + 22 + 7, y, w - 7 - 22 - 7 - lw - 4 - 7, h);
-        drawText (c, len, 10.5f, false, ink (0.34f), x + w - 7 - lw, y, lw, h, visage::Font::kRight);
+        // From the right: the length, then small chips for tone, shape and note, each one switchable.
+        float right = x + w - 7;
+        if (showDetail ("browserLength", true)) {
+            const auto len = shortTime (item.duration);
+            const float lw = std::max (34.0f, std::ceil (textWidth (len, 10.5f)) + 2);
+            drawText (c, len, 10.5f, false, ink (0.34f), right - lw, y, lw, h, visage::Font::kRight);
+            right -= lw + 5;
+        }
+        auto chip = [&] (const std::string& t) {
+            const float cw = std::ceil (textWidth (t, 9.5f, true)) + 10;
+            right -= cw;
+            c.setColor (white (0.07f));
+            c.roundedRectangle (right, y + (h - 16) / 2, cw, 16, 8);
+            drawText (c, t, 9.5f, true, vc (Theme::secondary()), right, y + (h - 16) / 2, cw, 16, visage::Font::kCenter);
+            right -= 5;
+        };
+        if (showDetail ("browserTone", true)) chip (SoundItem::title (item.tone));
+        if (showDetail ("browserShape", false)) chip (SoundItem::title (item.shape));
+        if (showDetail ("browserNote", true) && item.note) chip (*item.note);
+        const float nx = x + 7 + 22 + 5;
+        say (c, item.name, 12, picked, picked ? white (1) : ink (0.86f), nx, y, std::max (10.0f, right - 4 - nx), h);
     }
 
     void tag (visage::Canvas& c, const std::string& s, float& right, float y) {
@@ -704,6 +730,31 @@ void LibraryView::drawBar (visage::Canvas& c, float top) {
         for (int l = 1; l <= 3; ++l) o.push_back ({ lengthTitle (l), [this, l] { length = l; } });
         pick ("Length", {}, o, p);
     });
+    // The list menu: what is shown beside each sound. Three even lines, the same on both sides, so it sits centred.
+    {
+        const float y = top + 5, w = 28;
+        c.setColor (white (0.06f));
+        c.roundedRectangle (x, y, w, 20, 10);
+        c.setColor (vc (Theme::secondary()));
+        for (int i = -1; i <= 1; ++i) c.roundedRectangle (x + w / 2 - 5, y + 10 + (float) i * 3.5f - 0.6f, 10, 1.2f, 0.6f);
+        const float hx = x;
+        hits.push_back ({ hx, y, w, 20, [this, hx, y] {
+            tl::Menu m;
+            auto toggle = [this, &m] (const char* name, const char* key, bool fallback) {
+                const bool on = showDetail (key, fallback);
+                m.item (name, [this, key, on] {
+                    if (auto* p = Look::settings()) { p->set (key, ! on); p->save(); }
+                    refresh();
+                }, true, on);
+            };
+            toggle ("Note", "browserNote", true);
+            toggle ("Shape", "browserShape", false);
+            toggle ("Tone", "browserTone", true);
+            toggle ("Length", "browserLength", true);
+            m.show (this, { hx, y + 22 });
+        }, "Choose what is shown beside each sound: its note, shape, tone and length" });
+        x += w + 6;
+    }
     const std::string count = model.scanning ? model.progress : std::to_string (found.size()) + (found.size() >= most ? "+" : "");
     drawText (c, count, 10.5f, false, vc (Theme::tertiary()), x, top, W - 8 - x, 30, visage::Font::kRight);
     if (like) {

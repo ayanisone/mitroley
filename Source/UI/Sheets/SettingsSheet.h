@@ -22,7 +22,7 @@ private:
     void setPref (const std::string& key, Json v);
     Field eleven { "", true }, anthropic { "", true };
     std::unique_ptr<Picker> elevenModel, elevenMusic, elevenFormat, defaultFormat, autosave, mixerStyle, cables, sliders, claudeModel;
-    mixer::Switch startupSound, pointer, hintBox, hoverHelp;
+    mixer::Switch startupSound, pointer, hintBox, hoverHelp, showCables, vitals;
     std::unique_ptr<ThemePicker> themes;
     PillButton exportsChoose { "Choose\xe2\x80\xa6" }, exportsDefault { "Default" }, cancel { "Cancel" }, saveButton { "Save", true };
     visage::Frame buttons;

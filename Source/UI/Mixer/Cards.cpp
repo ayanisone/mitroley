@@ -1,5 +1,6 @@
 #include "Cards.h"
 #include "MixerActions.h"
+#include "UI/Look/Controls.h"
 #include "Panels.h"
 
 namespace mt::mixer {
@@ -347,7 +348,8 @@ void CardsMixer::sync() {
         layout();
     }
     for (auto& s : strips) s->update();
-    cables->wake();
+    if (cablesShown != CablesSwitch::on()) layout();
+    if (cablesShown) cables->wake();
     redraw();
 }
 
@@ -355,7 +357,10 @@ void CardsMixer::resized() { layout(); }
 
 void CardsMixer::layout() {
     const auto& p = store.project;
-    const float pad = tall ? 14 : 10, cablesH = cables->preferredHeight(), area = height() - (tall ? footer : 0);
+    // The cables switch (3989371): hidden, the cards take their height.
+    cablesShown = CablesSwitch::on();
+    cables->setVisible (cablesShown);
+    const float pad = tall ? 14 : 10, cablesH = cablesShown ? cables->preferredHeight() : 0.0f, area = height() - (tall ? footer : 0);
     float stripH = std::max (tall ? 300.0f : 200.0f, area - 2 * pad - 4 - cablesH);
     float x = pad;
     dividers.clear();

@@ -1,4 +1,5 @@
 #include "Backdrop.h"
+#include "Vitals.h"
 #include "embedded/momolay_shaders.h"
 
 #ifdef _WIN32
@@ -237,6 +238,7 @@ void Backdrop::timerCallback() {
     if (nextDue < now) nextDue = now + period;
     render (now);
     ++frames;
+    ++VitalsBox::frames;
     if (now - statsAt > 2) {
         if (const auto path = envVar ("MOMOLAY_BACKDROP_STATS"); ! path.empty()) {
             FILE* f = nullptr;

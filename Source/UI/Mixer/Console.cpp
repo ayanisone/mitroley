@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "MixerActions.h"
+#include "UI/Look/Controls.h"
 #include "Panels.h"
 
 namespace mt::mixer {
@@ -193,15 +194,15 @@ public:
     void resized() override {
         float W = width(), H = height();
         if (kind == Kind::track) {
-            knob.setBounds (W / 2 - 13, 27, 26, 26);
-            room.setBounds (0, 54, W, 11);
+            knob.setBounds (W / 2 - 13, 27 + lift, 26, 26);
+            room.setBounds (0, 54 + lift, W, 11);
         }
         float kx = std::round ((W - 57) / 2);
-        k1.setBounds (kx, 70, 27, 17);
-        k2.setBounds (kx + 30, 70, 27, 17);
-        k3.setBounds (kx, 90, 27, 17);
-        k4.setBounds (kx + 30, 90, 27, 17);
-        float faderTop = 112, faderBottom = H - 47;
+        k1.setBounds (kx, 70 + lift, 27, 17);
+        k2.setBounds (kx + 30, 70 + lift, 27, 17);
+        k3.setBounds (kx, 90 + lift, 27, 17);
+        k4.setBounds (kx + 30, 90 + lift, 27, 17);
+        float faderTop = 112 + lift, faderBottom = H - 47;
         float rowW = kind == Kind::master ? 59.0f : 51.0f;
         float x0 = std::round ((W - rowW) / 2), fh = std::max (30.0f, faderBottom - faderTop);
         scale.setBounds (x0, faderTop, 16, fh);
@@ -223,41 +224,68 @@ public:
         c.fill (0, 0, W, H);
         // The name plate, under a stripe of the strip's colour fading across.
         c.setColor (vc (sel ? col.opacity (0.22) : black (0.2)));
-        c.fill (0, 0, W, 22);
+        c.fill (0, 0, W, plate);
         c.setColor (horizontal (col.opacity (d ? 0.35 : 0.95), col.opacity (d ? 0.18 : 0.5)));
         c.fill (0, 0, W, 2);
-        std::string num = kind == Kind::track ? std::to_string (number) : std::string();
-        auto nf = face (8.5f), tf = face (10.5f, true);
-        float numW = num.empty() ? 0 : textWidth (num, nf);
-        float gap = num.empty() ? 0 : 3.0f;
-        std::string shown = elide (name(), tf, W - 8 - numW - gap);
-        float tw = textWidth (shown, tf), total = numW + gap + tw;
-        float x = std::max (4.0f, (W - total) / 2);
-        if (! num.empty()) {
-            c.setColor (vc (Theme::tertiary()));
-            drawText (c, num, nf, visage::Font::kLeft, x, 2, numW + 2, 20);
-        }
+        // The name is centred in its plate (Console.swift, 0d9310b and 3989371). The track's number, or a small mark on a
+        // bus or the master, hangs off the name's left edge at a fixed 4 pt, so it never pulls the name off centre. The
+        // side padding of 15 keeps room for it beside a long name.
+        auto nf = face (9.0f), tf = face (10.5f, true);
+        std::string shown = elide (name(), tf, std::max (10.0f, W - 30));
+        float tw = textWidth (shown, tf), x = std::round ((W - tw) / 2);
         c.setColor (vc (Theme::primary()));
-        drawText (c, shown, tf, visage::Font::kLeft, x + numW + gap, 2, tw + 2, 20);
+        drawText (c, shown, tf, visage::Font::kLeft, x, 2, tw + 2, plate - 2);
+        c.setColor (vc (Theme::tertiary()));
+        float mid = 2 + (plate - 2) / 2;
+        if (kind == Kind::track) {
+            std::string num = std::to_string (number);
+            float nw = textWidth (num, nf);
+            drawText (c, num, nf, visage::Font::kLeft, x - 4 - nw, 2, nw + 2, plate - 2);
+        } else if (kind == Kind::bus) {
+            icon (c, Icon::merge, x - 4 - 4.5f, mid, 9, Theme::tertiary());
+        } else {
+            // A small sum sign for the master, drawn in lines (SF Symbol "sum").
+            float r = 3.5f, cx = x - 4 - r;
+            c.segment (cx + r, mid - r, cx - r, mid - r, 1.1f, true);
+            c.segment (cx - r, mid - r, cx + 0.5f, mid, 1.1f, true);
+            c.segment (cx + 0.5f, mid, cx - r, mid + r, 1.1f, true);
+            c.segment (cx - r, mid + r, cx + r, mid + r, 1.1f, true);
+        }
         if (kind == Kind::bus) {
             int members = 0;
             for (auto& t : store.project.tracks) if (t.groupID == id) ++members;
-            icon (c, Icon::merge, W / 2, 27 + 13, 12, Theme::secondary());
+            icon (c, Icon::merge, W / 2, 27 + lift + 13, 12, Theme::secondary());
             c.setColor (vc (Theme::tertiary()));
-            drawText (c, std::to_string (members) + (members == 1 ? " track" : " tracks"), face (8.5f), visage::Font::kCenter, 0, 54, W, 11);
+            drawText (c, std::to_string (members) + (members == 1 ? " track" : " tracks"), face (8.5f), visage::Font::kCenter, 0, 54 + lift, W, 11);
         }
         // The hairline down the right side.
         c.setColor (vc (Theme::line()));
         c.fill (W - 1, 0, 1, H);
     }
 
-    void mouseDown (const visage::MouseEvent&) override {
+    void mouseDown (const visage::MouseEvent& e) override {
+        // Double-click the name plate to rename a track or a bus (Console.swift, 3989371). The master keeps its name.
+        if (e.repeatClickCount() == 2 && e.position.y < plate && kind != Kind::master) {
+            if (auto* h = host (this)) {
+                bool isTrack = kind == Kind::track;
+                h->ask (this, { 0, 0, width(), plate }, isTrack ? "Rename Track" : "Rename Bus", {}, name(), [this, isTrack] (std::string t) {
+                    while (! t.empty() && std::isspace ((unsigned char) t.back())) t.pop_back();
+                    while (! t.empty() && std::isspace ((unsigned char) t.front())) t.erase (t.begin());
+                    if (t.empty() || t == name()) return;
+                    if (isTrack) editTrack (store, id, [t] (Track& x) { x.name = t; });
+                    else editGroup (store, id, [t] (TrackGroup& g) { g.name = t; });
+                });
+            }
+            return;
+        }
         if (kind == Kind::track) store.selection = Selection::of (Selection::Kind::track, id);
         else if (kind == Kind::bus) store.selection = Selection::of (Selection::Kind::group, id);
         else return;
         store.changed();
     }
 
+    /// The name plate under the colour line: 26 pt (Console.swift), 6 pt taller than before, so all below moves down.
+    static constexpr float plate = 28, lift = 6;
     Store& store;
     Kind kind;
     Uuid id;
@@ -366,7 +394,8 @@ void ConsoleMixer::sync() {
         layout();
     }
     for (auto& s : strips) s->update();
-    cables->wake();
+    if (cablesShown != CablesSwitch::on()) layout();
+    if (cablesShown) cables->wake();
     redraw();
 }
 
@@ -379,7 +408,10 @@ void ConsoleMixer::layout() {
     float room = width() - 20 - divider * (buses ? 2 : 1) - 20;
     float next = std::floor (room / (float) (p.tracks.size() + buses + 1) * 2) / 2;
     if (std::abs (next - fitted) > 0.2f) fitted = next;
-    float w = strip(), top = 6, cablesH = cables->preferredHeight();
+    // The cables switch (3989371): hidden, the strips take their height.
+    cablesShown = CablesSwitch::on();
+    cables->setVisible (cablesShown);
+    float w = strip(), top = 6, cablesH = cablesShown ? cables->preferredHeight() : 0.0f;
     float stripH = std::max (180.0f, height() - top - 2 - cablesH - 8);
     float x = 10;
     size_t i = 0;

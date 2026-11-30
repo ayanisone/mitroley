@@ -31,6 +31,7 @@ public:
 
 private:
     void layout();
+    bool cablesShown = true;
     void setScroll (float);
     std::string signature() const;
     Store& store;

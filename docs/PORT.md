@@ -56,4 +56,30 @@ Legend: done, partial, not started, Mac only (no Windows counterpart needed).
 | Sessions.swift, Store+More.swift | 745 | Source/UI/Sessions, FileMenu (Ctrl+N, O, S, Shift+S, I), Source/Commands/Session | partial: new, open, recent, save as, rename, share (zip through tar.exe), import video and sound (a surround WAV can come in as one track per speaker), the film's own sound; Store+More's generation helpers live in Commands/Session |
 | FoleyApp.swift (menus, commands, launch) | 415 | Source/Main.cpp | partial |
 | License.swift | 40 | Source/Engine/License (Ed25519 check, no secret key) | checker kept, no gate (per handover) |
+| Vitals.swift (resource monitor) | 179 | Source/UI/Look/Vitals (card over the picture pane; Settings > Resource monitor) | done: momolay's CPU (GetProcessTimes, per cent of one core as on the Mac), the whole machine's (GetSystemTimes), private memory (GetProcessMemoryInfo), the audio callback's load (Engine::load, measured in the miniaudio callback), backdrop fps and session size on disk; drag to a corner, cross or right click hides it. Graphics memory and thermal state left out (no plain Windows counterpart). No menu item yet (Session menu belongs to Main.cpp) |
 | ZoomPreview.swift | 275 | | not needed: the timeline already draws in one pass on the canvas, so a pinch never lays out views |
+
+## Mac commits 0d9310b, 3989371, 65cabdb, 32fb0d9: mixer, console, backdrop, library, vitals
+
+- Console strips: the name is centred in a 26 pt plate; the track number (a merge mark on a bus, a sum sign on the
+  master) hangs 4 pt off the name's left edge. Double-click the plate to rename a track or bus.
+- Cables switch (`showCables`): in the dock header, the mixer window's header and Settings. Hidden, the strips take
+  the height and routing stays in each strip's output menu. Works for Console and Cards.
+- The dock is mixer-only, titled "Mixer"; the library lives down the left (Ctrl+Alt+L). `setDockLibrary` still
+  accepts a frame but it is never shown.
+- Mixer knobs show no floating value while turning (faders and sliders keep theirs, as on the Mac).
+- Pane handles show a small grip, faint at rest and bright under the pointer; the picture/timeline grip sits 1.5 pt
+  low, on the timeline's coloured band.
+- Motion level: saved at once and the backdrop and the picker's tick change in the same moment (it already re-read
+  the level on every store change; the save was missing).
+- Library browser: a list menu (three lines) beside Tone and Length picks what each row shows: note, shape, tone,
+  length (`browserNote`, `browserShape`, `browserTone`, `browserLength`).
+- Idle engine: `Engine::rest()` puts the device to rest as twenty idle seconds would; the self-test "rebuild after
+  idle" rebuilds a rested engine twice for sessions of another shape (with a bus) and plays on. LiveEngine was
+  already safe: the graph is built beside the old one and swapped under the spin lock the audio thread only
+  try-locks, whether the device runs or not.
+- Not ported: the segmented pill's `hug` widths (unused on the Mac) and its 2 pt highlight inset (the Windows pill
+  already has an even 3 pt trough round its highlight); GlassScroller finding its list once (the Windows bars belong
+  to their scroll view, nothing is searched for); the Sarvam, subtitle, waveform and automation-curve parts of
+  3989371 (other parts of the port).
+

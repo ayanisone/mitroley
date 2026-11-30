@@ -180,6 +180,9 @@ PicturePane::PicturePane (Store& s) : store (s), film (s), strip (s), bar (s) {
     popOut.setPressScale (0.9f);
     popOut.onClick = [this] { if (onPopOut) onPopOut (true); };
     Hints::attach (popOut, "Move the picture into a window of its own, for a second screen");
+    // The resource monitor over the picture's space (MainView.swift VideoPane, 3989371).
+    addChild (&vitals);
+    vitals.setOnTop (true);
     token = store.listen ([this] { refresh(); });
     refresh();
 }
@@ -192,7 +195,7 @@ void PicturePane::setPicture (std::unique_ptr<visage::Frame> f) {
     if (custom) {
         addChild (custom.get());
         // Under the tools and the transport.
-        for (visage::Frame* o : std::initializer_list<visage::Frame*> { &strip, &bar, &popOut }) { removeChild (o); addChild (o); }
+        for (visage::Frame* o : std::initializer_list<visage::Frame*> { &strip, &bar, &popOut, &vitals }) { removeChild (o); addChild (o); }
     }
     resized();
 }
@@ -232,6 +235,8 @@ void PicturePane::resized() {
     popOut.setBounds (r.right() - 6 - 28, r.y() + 6, 28, 24);
     popOut.setVisible (hasVideo && ! out && ! custom && hovering);
     if (custom) custom->setBounds (r);
+    vitals.sync();
+    vitals.place ({ 0, 0, width(), height() }, TransportBar::barHeight + gap * 2);
     redraw();
 }
 

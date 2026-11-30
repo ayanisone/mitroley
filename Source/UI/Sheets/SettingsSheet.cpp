@@ -49,6 +49,8 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     makeSwitch (startupSound, s, "startupSound", "Play a sound when momolay opens", true);
     makeSwitch (pointer, s, "backdropPointer", "The picture reacts to the pointer (experimental)", true);
     makeSwitch (hintBox, s, "hintBox", "Hint box in the corner: says what the pointer is on", true);
+    makeSwitch (showCables, s, "showCables", "Cables under the mixer's strips", true);
+    makeSwitch (vitals, s, "vitalsOn", "Resource monitor in a corner: processor, memory, audio load, frame rate, session size", false);
     makeSwitch (hoverHelp, s, "hoverHelp", "Show a hint when the pointer rests on a button", true);
     themes = std::make_unique<ThemePicker> (s);
 
@@ -96,8 +98,10 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     control (*themes, 300);
     labelled ("Sliders", *sliders, PillButton::kHeight, 210);
     labelled ("Mixer", *mixerStyle, PillButton::kHeight, 170);
+    control (showCables, 20);
     labelled ("Cables", *cables, PillButton::kHeight, 210);
     control (pointer, 20);
+    control (vitals, 20);
     control (hintBox, 20);
     control (hoverHelp, 20);
     text ("Hints apply the next time momolay is opened. Ctrl+S saves at any time, and the session is always saved when you quit.");

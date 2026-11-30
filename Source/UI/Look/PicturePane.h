@@ -5,6 +5,7 @@
 #include "Controls.h"
 #include "ToolStrip.h"
 #include "Transport.h"
+#include "Vitals.h"
 #include "Pictures.h"
 #include "Media/Media.h"
 #include <condition_variable>
@@ -110,6 +111,7 @@ private:
     TransportBar bar;
     PillButton chooseButton { "Choose Video…", true }, bringBack { "Bring It Back" };
     IconButton popOut { Icon::popOut, 11 };
+    VitalsBox vitals { store };
     std::unique_ptr<visage::Frame> custom;
     bool targeted = false, hovering = false;
 };

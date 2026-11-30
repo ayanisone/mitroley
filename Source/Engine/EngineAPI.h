@@ -47,6 +47,11 @@ public:
     virtual bool openPluginEditor (const Uuid& /*slot*/, void* /*parent*/, int& /*w*/, int& /*h*/) { return false; }
     virtual void closePluginEditor (const Uuid& /*slot*/) {}
     std::function<void (const Uuid&)> editorLost;
+    /// Puts the device to rest now, as twenty idle seconds would (the self-test's idle-engine check).
+    virtual void rest() {}
+    /// How much of the audio callback's time the last callbacks took, 0 to 1 (and more when late), smoothed; -1 when
+    /// the device is not running. Read by the resource monitor (Vitals.swift).
+    virtual double load() const { return -1; }
 };
 
 /// The real engine, or a silent one until it exists.
