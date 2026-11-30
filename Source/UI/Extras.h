@@ -63,9 +63,11 @@ struct Speaker { std::string name; std::optional<Vec3> pos; };
 std::optional<std::vector<Speaker>> layout (int channels, bool adm);
 /// The channel count of a WAV (or BWF/RF64-less WAVE) file, 0 if it is not one.
 int wavChannels (const Path&);
+/// Channels of any sound file: the WAV header when it is one, otherwise what FFmpeg reads.
+int channelsOf (const Path&);
 /// An "axml" or "chna" chunk near the start or the end: a Dolby Atmos (ADM) master.
 bool isADM (const Path&);
-/// Brings a many-channel WAV in as one track per speaker, in a bus named after the file, each track dry and placed
+/// Brings a many-channel file (a WAV read directly, anything else through Media::decodeChannels at 48 kHz) in as one track per speaker, in a bus named after the file, each track dry and placed
 /// where its speaker is (Store.importSplit). Runs the splitting on a worker thread; `done` gets an error or "".
 void importSplit (Store&, const Path& source, double at, std::function<void (std::string)> done = {});
 

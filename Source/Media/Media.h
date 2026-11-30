@@ -17,6 +17,13 @@ struct Audio {
 /// `maxSeconds`: stop after that much sound (0 = the whole file).
 std::optional<Audio> decodeAudio (const Path&, std::string* error = nullptr, double maxSeconds = 0);
 
+/// Every channel of the first audio stream at 48 kHz, in the file's own channel order (no folding down).
+/// `maxSeconds`: stop after that much sound (0 = the whole file). Empty when the file cannot be read.
+std::optional<std::vector<std::vector<float>>> decodeChannels (const Path&, double maxSeconds = 0, std::string* error = nullptr);
+
+/// How many channels the first audio stream has, from the header, or 0.
+int channelCount (const Path&);
+
 /// Length in seconds without decoding (from the container), or 0.
 double duration (const Path&);
 

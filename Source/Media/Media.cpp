@@ -113,6 +113,67 @@ std::optional<Audio> decodeAudio (const Path& path, std::string* error, double m
     return out;
 }
 
+std::optional<std::vector<std::vector<float>>> decodeChannels (const Path& path, double maxSeconds, std::string* error) {
+    Input in;
+    if (! in.open (path, error)) return {};
+    int si = av_find_best_stream (in.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (si < 0) { if (error) *error = "No sound in " + utf8 (path); return {}; }
+    Decoder dec;
+    if (! dec.open (in.fmt->streams[si])) { if (error) *error = "Cannot decode the sound in " + utf8 (path); return {}; }
+    const int n = dec.ctx->ch_layout.nb_channels;
+    if (n <= 0) { if (error) *error = "Cannot decode the sound in " + utf8 (path); return {}; }
+
+    // Out in the same layout as in: only the rate and sample format change, every channel stays where it was.
+    AVChannelLayout layout {};
+    if (dec.ctx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default (&layout, n);
+    else av_channel_layout_copy (&layout, &dec.ctx->ch_layout);
+    SwrContext* swr = nullptr;
+    if (swr_alloc_set_opts2 (&swr, &layout, AV_SAMPLE_FMT_FLTP, (int) sampleRate, &layout, dec.ctx->sample_fmt, dec.ctx->sample_rate, 0, nullptr) < 0 || ! swr) {
+        av_channel_layout_uninit (&layout);
+        if (error) *error = "Cannot convert the sound in " + utf8 (path);
+        return {};
+    }
+    av_opt_set_int (swr, "filter_size", 32, 0);
+    av_opt_set_int (swr, "phase_shift", 10, 0);
+    av_opt_set_int (swr, "linear_interp", 1, 0);
+    swr_init (swr);
+    av_channel_layout_uninit (&layout);
+
+    std::vector<std::vector<float>> out ((size_t) n), buf ((size_t) n);
+    const size_t limit = maxSeconds > 0 ? (size_t) (maxSeconds * sampleRate) : 0;
+    Packet pkt;
+    FramePtr frame;
+    std::vector<uint8_t*> outs ((size_t) n);
+    auto drainFrame = [&] (AVFrame* f) {
+        int maxOut = swr_get_out_samples (swr, f ? f->nb_samples : 0);
+        if (maxOut <= 0) return;
+        for (int c = 0; c < n; ++c) { buf[(size_t) c].resize ((size_t) maxOut); outs[(size_t) c] = (uint8_t*) buf[(size_t) c].data(); }
+        int got = swr_convert (swr, outs.data(), maxOut, f ? (const uint8_t**) f->extended_data : nullptr, f ? f->nb_samples : 0);
+        if (got > 0) for (int c = 0; c < n; ++c) out[(size_t) c].insert (out[(size_t) c].end(), buf[(size_t) c].begin(), buf[(size_t) c].begin() + got);
+    };
+    auto receive = [&] {
+        while (avcodec_receive_frame (dec.ctx, frame.f) == 0) { drainFrame (frame.f); av_frame_unref (frame.f); }
+    };
+    while ((! limit || out[0].size() < limit) && av_read_frame (in.fmt, pkt.p) >= 0) {
+        if (pkt.p->stream_index == si && avcodec_send_packet (dec.ctx, pkt.p) >= 0) receive();
+        av_packet_unref (pkt.p);
+    }
+    avcodec_send_packet (dec.ctx, nullptr);
+    receive();
+    drainFrame (nullptr);
+    swr_free (&swr);
+    if (limit) for (auto& ch : out) if (ch.size() > limit) ch.resize (limit);
+    if (out[0].empty()) { if (error) *error = "No sound could be read from " + utf8 (path); return {}; }
+    return out;
+}
+
+int channelCount (const Path& path) {
+    Input in;
+    if (! in.open (path, nullptr)) return 0;
+    int si = av_find_best_stream (in.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    return si < 0 ? 0 : in.fmt->streams[si]->codecpar->ch_layout.nb_channels;
+}
+
 double duration (const Path& path) {
     Input in;
     if (! in.open (path, nullptr)) return 0;

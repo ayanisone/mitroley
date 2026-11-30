@@ -1,4 +1,5 @@
 #include "Extras.h"
+#include "Media/Media.h"
 #include "Platform.h"
 #include "UI/Look/Look.h"
 #include "UI/Look/Glass.h"
@@ -396,6 +397,11 @@ int wavChannels (const Path& p) {
     return readWav (p, w, false) ? w.channels : 0;
 }
 
+int channelsOf (const Path& p) {
+    if (int n = wavChannels (p)) return n;
+    return Media::channelCount (p);
+}
+
 bool isADM (const Path& p) {
     std::ifstream in (p, std::ios::binary);
     if (! in) return false;
@@ -413,7 +419,7 @@ bool isADM (const Path& p) {
 }
 
 void importSplit (Store& s, const Path& source, double at, std::function<void (std::string)> done) {
-    const int n = wavChannels (source);
+    const int n = channelsOf (source);
     const bool adm = isADM (source);
     const auto speakers = layout (n, adm);
     const std::string leaf = utf8 (source.filename());
@@ -434,6 +440,19 @@ void importSplit (Store& s, const Path& source, double at, std::function<void (s
         std::vector<std::pair<std::string, double>> made;
         Wav w;
         bool ok = readWav (source, w, true) && w.rate > 0;
+        if (! ok) {
+            // Not a WAV this reads (FLAC, AIFF, M4A, MKV…): FFmpeg gives every channel at 48 kHz, in the file's order.
+            if (auto ch = Media::decodeChannels (source); ch && ! ch->empty()) {
+                w = {};
+                w.rate = (int) Media::sampleRate;
+                w.channels = (int) ch->size();
+                const size_t frames = ch->front().size();
+                w.samples.resize (frames * ch->size());
+                for (size_t c = 0; c < ch->size(); ++c)
+                    for (size_t i = 0; i < frames && i < (*ch)[c].size(); ++i) w.samples[i * ch->size() + c] = (*ch)[c][i];
+                ok = true;
+            }
+        }
         if (ok) {
             std::error_code ec;
             fs::create_directories (dir, ec);

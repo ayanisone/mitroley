@@ -545,6 +545,32 @@ int run (const std::string& folder) {
         check ("decodes any rate to 48 kHz stereo", false, "tone44k.wav missing: run tools/make-testdata.ps1");
     }
 
+    // Every channel of a many-channel file, at 48 kHz and in the file's own order (the speaker split reads this).
+    if (std::filesystem::exists (base / "surround51.flac")) {
+        std::string err;
+        auto ch = Media::decodeChannels (base / "surround51.flac", 0, &err);
+        const int count = Media::channelCount (base / "surround51.flac");
+        auto power = [] (const std::vector<float>& x, double hz) {
+            double w = 2 * 3.14159265358979 * hz / Media::sampleRate, re = 0, im = 0;
+            for (size_t i = 0; i < x.size(); ++i) { re += x[i] * std::cos (w * (double) i); im += x[i] * std::sin (w * (double) i); }
+            return re * re + im * im;
+        };
+        bool ordered = ch && ch->size() == 6;
+        std::string got;
+        if (ordered) for (size_t c = 0; c < 6; ++c) {
+            ordered = ordered && std::abs ((double) (*ch)[c].size() / Media::sampleRate - 1.0) < 0.002;
+            size_t best = 0;
+            double bestPower = -1;
+            for (size_t k = 0; k < 6; ++k) if (double pw = power ((*ch)[c], 300.0 * (double) (k + 1)); pw > bestPower) { bestPower = pw; best = k; }
+            ordered = ordered && best == c;
+            got += std::to_string (300 * (best + 1)) + (c < 5 ? " " : " Hz");
+        }
+        check ("decodes every channel of a 5.1 file at 48 kHz, in order", ordered && count == 6,
+               ch ? fmt ("%d channels (header says %d), %.4f s: %s", (int) ch->size(), count, (double) ch->front().size() / Media::sampleRate, got.c_str()) : err);
+    } else {
+        check ("decodes every channel of a 5.1 file at 48 kHz, in order", false, "surround51.flac missing: run tools/make-testdata.ps1");
+    }
+
     // Video: frames land on the time asked for, and the film's own sound decodes.
     const bool haveFilm = std::filesystem::exists (base / "film.mp4");
     if (haveFilm) {

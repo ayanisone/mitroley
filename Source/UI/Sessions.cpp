@@ -298,7 +298,7 @@ void importAudioAsking (Store& s, const Uuid& track) {
     double t = s.playhead();
     for (auto& f : files) {
         // A surround file can come in as one track per speaker, so each can be seen, heard and moved on its own.
-        const int channels = Extras::wavChannels (f);
+        const int channels = Extras::channelsOf (f);
         if (channels > 2 && Extras::layout (channels, Extras::isADM (f))
             && Platform::askYesNo (utf8 (f.filename()) + " has " + std::to_string (channels) + " channels",
                                    "Split it into one track per speaker, each named (L, R, C, LFE, Lss\xe2\x80\xa6) and placed where that speaker is?\n\n"
