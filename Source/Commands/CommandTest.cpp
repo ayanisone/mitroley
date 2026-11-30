@@ -34,6 +34,7 @@ void check (const std::string& name, bool ok, const std::string& detail = {}) {
 const char* fakeKey = "offline-test-key-not-a-real-one-000";
 
 Json call (Commands& c, const std::string& name, Json args, std::string* error = nullptr) {
+    if (error) error->clear();
     try { return c.call (name, args).json; }
     catch (const std::exception& e) { if (error) *error = e.what(); return nullptr; }
 }
@@ -198,7 +199,7 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
                && upd["clip"]["active_take"] == 0);
     Uuid whoosh;
     for (auto& t : store.project.tracks) for (auto& cl : t.clips) if (cl.name == "Whoosh A") whoosh = cl.id;
-    auto xf = call (c, "crossfade", { { "clip", whoosh }, { "length", 0.4 }, { "shape", "linear" } });
+    auto xf = call (c, "crossfade", { { "clip", whoosh }, { "length", 0.4 }, { "shape", "linear" } }, &err);
     check ("crossfade overlaps by the length asked", xf.is_object() && std::abs (xf.value ("length", 0.0) - 0.4) < 0.002 && xf["second"]["fade_in_shape"] == "linear",
            xf.is_object() ? xf.dump() .substr (0, 80) : err);
     call (c, "crossfade", { { "clip", clickId } }, &err);
@@ -255,16 +256,16 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
     check ("delete_clip", ! store.project.locateClip (clickId));
 
     // 11. The picture
-    auto fr = call (c, "get_frames", { { "times", Json::array ({ 1, 2.5 }) } });
+    auto fr = call (c, "get_frames", { { "times", Json::array ({ 1, 2.5 }) } }, &err);
     bool jpeg = false;
     if (fr.is_object() && fr["frames"].size() == 2) {
         auto b = net::fileBytes (pathFrom (fr["frames"][0].value ("path", "")));
         jpeg = b && b->size() > 500 && (unsigned char) (*b)[0] == 0xFF && (unsigned char) (*b)[1] == 0xD8;
     }
     check ("get_frames writes JPEG stills", jpeg, fr.is_object() ? fr["frames"].dump().substr (0, 90) : err);
-    auto zoom = call (c, "get_frames", { { "times", Json::array ({ 1 }) }, { "region", Json::array ({ 0.25, 0.25, 0.5, 0.5 }) } });
+    auto zoom = call (c, "get_frames", { { "times", Json::array ({ 1 }) }, { "region", Json::array ({ 0.25, 0.25, 0.5, 0.5 }) } }, &err);
     check ("get_frames enlarges a region", zoom.is_object() && zoom["frames"].size() == 1 && zoom["region"].size() == 4
-               && endsWith (zoom["frames"][0].value ("path", ""), "zoom_0001.00s.jpg"));
+               && endsWith (zoom["frames"][0].value ("path", ""), "zoom_0001.00s.jpg"), zoom.is_object() ? "" : err);
     auto look = call (c, "analyze_video", Json::object(), &err);
     check ("analyze_video shows a strip per shot", look.is_object() && look.contains ("strips") && look["strips"].size() == look["shots"].size()
                && look["strips"][0]["times"].size() >= 2, look.is_object() ? std::to_string (look["shots"].size()) + " shots" : err);
