@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
 project(momolay VERSION 0.1.0 LANGUAGES C CXX)
 
+# The version the app reports and compares with GitHub Releases. Builds by hand end in -dev and never look for updates;
+# the release build on GitHub sets it to 0.1.<run number>. MOMOLAY_REPO is where the releases come from.
+set(MOMOLAY_VERSION "${PROJECT_VERSION}-dev" CACHE STRING "momolay's version")
+set(MOMOLAY_REPO "hadesfromhell/mitroley" CACHE STRING "owner/name of the repository with momolay's releases")
+
 # Build in a short folder (for example `b`): Visage's shader tools fail past Windows' 260-character path limit.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -116,6 +121,7 @@ file(GLOB_RECURSE MOMOLAY_COMMANDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}
 add_executable(momolay WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Source/Main.cpp ${MOMOLAY_UI} ${MOMOLAY_COMMANDS})
 if(WIN32)
     target_link_libraries(momolay PRIVATE winhttp crypt32 ws2_32 bcrypt)
+    target_compile_definitions(momolay PRIVATE MOMOLAY_VERSION="${MOMOLAY_VERSION}" MOMOLAY_REPO="${MOMOLAY_REPO}")
 endif()
 
 # momolay-mcp: the stdio MCP server that forwards to the running app (foley-mcp on the Mac). No logic of its own.

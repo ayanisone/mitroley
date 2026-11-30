@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "UI/Extras.h"
+#include "UI/UpdateBar.h"
 #include "UI/PluginWindows.h"
 #include "UI/Look/ThemePicker.h"
 #include "UI/Timeline/TimelineView.h"
@@ -279,6 +280,9 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     // The opening and, when the last run crashed, the bar about its report (Extras.swift).
     crashBar = std::make_unique<Extras::CrashBar> (store);
     addChild (crashBar.get());
+    updateBar = std::make_unique<UpdateBar> (store);
+    updateBar->blocked = [this] { return crashBar && crashBar->isVisible(); };
+    addChild (updateBar.get());
     splash = std::make_unique<Extras::Splash>();
     addChild (splash.get());
     splash->start (store);
@@ -406,6 +410,7 @@ void MainWindow::layout() {
     if (sheets) sheets->setBounds (0, 0, W, H);
     if (splash) splash->setBounds (0, 0, W, H);
     if (crashBar) crashBar->setBounds (std::round (x + cw / 2 - Extras::CrashBar::kWidth / 2), std::round (pictureH - Extras::CrashBar::kHeight - 14), Extras::CrashBar::kWidth, Extras::CrashBar::kHeight);
+    if (updateBar) updateBar->setBounds (std::round (x + cw / 2 - UpdateBar::kWidth / 2), std::round (pictureH - UpdateBar::kHeight - 14), UpdateBar::kWidth, UpdateBar::kHeight);
 }
 
 void MainWindow::styleTitleBar() {
