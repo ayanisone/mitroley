@@ -49,6 +49,10 @@ namespace Theme {
     /// How sliders are coloured: "gradient" (the track's colour, fading in), "accent" or "classic".
     std::string controls();
     void setControls (const std::string&);
+    /// The arrangement background choices (Theme.Look.tints): how much the lanes are tinted with the theme's dark,
+    /// from see-through to solid. The chosen one is Store::arrangementTint().
+    struct Tint { const char* name; double value; };
+    inline constexpr std::array<Tint, 5> tints { { { "See-through", 0 }, { "Light Tint", 0.35 }, { "Medium Tint", 0.6 }, { "Dark", 0.85 }, { "Solid", 1 } } };
 
     inline Colour bg() { return current().bg; }
     /// With a picture hung behind the window the panels are smoked glass, so its movement reads through them.

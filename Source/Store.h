@@ -64,6 +64,25 @@ public:
     /// with setMonitor, which tells the engine.
     MonitorMode monitor = MonitorMode::stereo;
     void setMonitor (MonitorMode);
+    /// Session > Playhead Returns to Start on Stop (Player.returnOnStop): stopping puts the playhead back where play
+    /// began. Kept in Settings as "returnOnStop"; change it with setReturnOnStop, which tells the engine.
+    bool returnOnStop = false;
+    void setReturnOnStop (bool);
+    /// Session > Arrangement Background and Settings (Theme.Look.laneTint): how much the timeline's lanes are tinted
+    /// with the theme's own dark, 0 (the picture shows through) to 1 (solid). Kept in Settings as "arrangementTint";
+    /// the timeline reads it from there. The choices offered are Theme::tints().
+    double arrangementTint() const;
+    void setArrangementTint (double);
+
+    // Tabs (Store.swift's tabs): the sessions kept open along the top of the window. One is shown at a time; the
+    // others are saved on disk and opened again when their tab is picked. Remembered in Settings as "openTabs".
+    std::vector<Path> tabs;
+    bool isCurrent (const Path& tab) const;
+    /// Puts the open session in the row if it is not there yet (Store.reset).
+    void addCurrentTab();
+    /// A tab's session moved (rename): it keeps its place in the row under the new folder.
+    void replaceTab (const Path& from, const Path& to);
+    void removeTab (const Path& tab);
 
     // Undo
     bool canUndo() const { return ! undoStack.empty(); }

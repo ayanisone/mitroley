@@ -118,6 +118,24 @@ std::vector<Path> recent (Store& s) {
     return out;
 }
 
+void showTab (Store& s, const Path& tab) {
+    if (s.isCurrent (tab)) return;
+    if (! open (s, tab)) { s.removeTab (tab); s.changed(); }
+}
+
+void closeTab (Store& s, const Path& tab) {
+    if (s.tabs.size() < 2) return;
+    auto it = std::find_if (s.tabs.begin(), s.tabs.end(), [&] (const Path& t) { return equalsIgnoringCase (utf8 (t), utf8 (tab)); });
+    if (it == s.tabs.end()) return;
+    const size_t i = (size_t) (it - s.tabs.begin());
+    if (s.isCurrent (tab)) {
+        const Path next = s.tabs[i == s.tabs.size() - 1 ? i - 1 : i + 1];
+        if (! open (s, next)) return;
+    }
+    s.removeTab (tab);
+    s.changed();
+}
+
 void clearRecent (Store& s) { setRecent (s, {}); s.changed(); }
 
 bool saveAs (Store& s, const Path& to) {
@@ -172,6 +190,7 @@ bool rename (Store& s, const std::string& raw) {
                 s.say ("Could not rename: the copy under the new name was not complete. Nothing was changed.", true);
                 return false;
             }
+            s.replaceTab (old, target);
             if (! open (s, target)) return false;
             // To the Recycle Bin, never deleted outright, so the old copy can always be put back. Retried while
             // something still holds a file in it; if it never lets go, the old folder simply stays where it was.
@@ -181,7 +200,11 @@ bool rename (Store& s, const std::string& raw) {
                     std::this_thread::sleep_for (std::chrono::milliseconds (500));
                 }
             }).detach();
-        } else if (! open (s, target)) return false;
+        } else {
+            // Its tab keeps its place under the new name.
+            s.replaceTab (s.folder, target);
+            if (! open (s, target)) return false;
+        }
     }
     s.mutate ([name] (Project& p) { p.name = name; }, false);
     s.save();

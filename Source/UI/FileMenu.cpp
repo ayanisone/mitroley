@@ -1,6 +1,7 @@
 #include "FileMenu.h"
 #include "Sessions.h"
 #include "Platform.h"
+#include "UI/Theme.h"
 #include "UI/Timeline/TimelineDraw.h"
 #include "UI/Timeline/TimelineEdits.h"
 #include "UI/Sheets/Sheet.h"
@@ -50,6 +51,15 @@ void show (Store& s, visage::Frame* from, visage::Point at) {
     m.item (std::string ("Export") + more, [&s] { s.showExport = true; s.changed(); });
     m.item (std::string ("Dub Into Other Languages") + more, [] { if (SheetLayer::shown) SheetLayer::shown->open ("dub"); });
     m.item ("Show Session in Explorer", [&s] { Sessions::showSession (s); });
+    // The Mac's Session menu items this window has no menu bar for.
+    m.separator();
+    tl::Menu tint;
+    for (auto& t : Theme::tints) {
+        const double v = t.value;
+        tint.item (t.name, [&s, v] { s.setArrangementTint (v); }, true, std::abs (s.arrangementTint() - v) < 0.01);
+    }
+    m.sub ("Arrangement Background", std::move (tint));
+    m.item ("Playhead Returns to Start on Stop", [&s] { s.setReturnOnStop (! s.returnOnStop); }, true, s.returnOnStop);
     m.show (from, at);
 }
 

@@ -44,6 +44,18 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     cables = std::make_unique<Picker> (std::vector<Picker::Option> { { "0", "Fading into where they go" }, { "1", "Dotted" }, { "2", "Flat colour (as before)" } },
         [st] { return std::to_string ((int) st->settings().number ("cableLook", 0)); },
         [st] (const std::string& v) { st->settings().set ("cableLook", std::stoi (v)); st->settings().save(); st->changed(); });
+    {
+        // Arrangement background (Panels.swift): kept as a number, as UserDefaults keeps laneTint on the Mac.
+        std::vector<Picker::Option> o;
+        for (auto& t : Theme::tints) o.push_back ({ std::to_string (t.value), t.name });
+        arrangement = std::make_unique<Picker> (std::move (o),
+            [st] {
+                const double v = st->arrangementTint();
+                for (auto& t : Theme::tints) if (std::abs (t.value - v) < 0.01) return std::to_string (t.value);
+                return std::to_string (v);
+            },
+            [st] (const std::string& v) { st->setArrangementTint (std::stod (v)); });
+    }
     claudeModel = picker ({ { "claude-opus-5-5", "Claude Opus 5.5" }, { "claude-fable-5-2", "Claude Fable 5.2" }, { "claude-sonnet-5-5", "Claude Sonnet 5.5" } },
                           "claudeModel", "claude-opus-5-5");
     makeSwitch (startupSound, s, "startupSound", "Play a sound when momolay opens", true);
@@ -97,6 +109,7 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     labelled ("Sliders", *sliders, PillButton::kHeight, 210);
     labelled ("Mixer", *mixerStyle, PillButton::kHeight, 170);
     labelled ("Cables", *cables, PillButton::kHeight, 210);
+    labelled ("Arrangement background", *arrangement, PillButton::kHeight, 170);
     control (pointer, 20);
     control (hintBox, 20);
     control (hoverHelp, 20);

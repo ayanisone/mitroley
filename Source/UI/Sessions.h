@@ -23,6 +23,10 @@ bool open (Store&, const Path&);
 /// Sessions opened lately, newest first, only those still on disk.
 std::vector<Path> recent (Store&);
 void clearRecent (Store&);
+/// Shows another tab's session; the one being left is saved first. A tab whose session is gone leaves the row.
+void showTab (Store&, const Path& tab);
+/// Closes a tab; the session stays on disk. The last tab cannot be closed: there is always a session open.
+void closeTab (Store&, const Path& tab);
 /// Copies the whole session (project, sounds, video, exports) to a new place and carries on there (Store.saveAs).
 bool saveAs (Store&, const Path& to);
 /// Renames the session and its folder (Store.rename(to:)).

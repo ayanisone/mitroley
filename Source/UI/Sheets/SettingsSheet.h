@@ -21,7 +21,7 @@ private:
     std::string pref (const std::string& key, const std::string& fallback) const;
     void setPref (const std::string& key, Json v);
     Field eleven { "", true }, anthropic { "", true };
-    std::unique_ptr<Picker> elevenModel, elevenMusic, elevenFormat, defaultFormat, autosave, mixerStyle, cables, sliders, claudeModel;
+    std::unique_ptr<Picker> elevenModel, elevenMusic, elevenFormat, defaultFormat, autosave, mixerStyle, cables, arrangement, sliders, claudeModel;
     mixer::Switch startupSound, pointer, hintBox, hoverHelp;
     std::unique_ptr<ThemePicker> themes;
     PillButton exportsChoose { "Choose\xe2\x80\xa6" }, exportsDefault { "Default" }, cancel { "Cancel" }, saveButton { "Save", true };
