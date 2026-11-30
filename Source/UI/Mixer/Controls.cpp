@@ -109,7 +109,7 @@ void Knob::mouseDown (const visage::MouseEvent& e) {
     dragging = true;
     lastY = e.position.y;
     held = g.value ? g.value() : 0;
-    if (auto* h = host (this); h && label) h->showBubble (this, label (held), { width() / 2, height() + 4 });
+    // No floating readout while turning (Console.swift, 32fb0d9): the value is already written under the knob.
     redraw();
 }
 
@@ -119,14 +119,12 @@ void Knob::mouseDrag (const visage::MouseEvent& e) {
     held = clamp (held - (double) (e.position.y - lastY) / 140 * range.length() * fine, range.lo, range.hi);
     lastY = e.position.y;
     if (g.change) g.change (held);
-    if (auto* h = host (this); h && label) h->showBubble (this, label (g.value ? g.value() : held), { width() / 2, height() + 4 });
     redraw();
 }
 
 void Knob::mouseUp (const visage::MouseEvent&) {
     if (! dragging) return;
     dragging = false;
-    if (auto* h = host (this)) h->showBubble (this, {}, {});
     if (g.end) g.end();
     redraw();
 }
