@@ -24,3 +24,9 @@ The FFmpeg DLLs come from the LGPL shared build of FFmpeg 8.1 published by FFmpe
 linked from ffmpeg.org): `ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-shared-8.1.zip`, SHA-256
 `03ebc42b7c3956d5397f1033f4caf56d453b99908d47b573ba6c87e4dd72dc43`. They go in `third_party/ffmpeg` (not in git).
 Never switch to a `gpl` build: that would make momolay GPL.
+
+Their source is FFmpeg at commit a8029b6528 (`n8.1.3-41`), https://github.com/FFmpeg/FFmpeg/commit/a8029b6528, built with the scripts at https://github.com/FFmpeg-Builds/FFmpeg-Builds. The DLLs sit beside momolay.exe and can be replaced with your own build of the same version.
+
+## Visual C++ runtime
+
+The release zip carries Microsoft's Visual C++ runtime DLLs (msvcp140, msvcp140_atomic_wait, vcruntime140, vcruntime140_1) beside the app, as Microsoft's redistribution terms for Visual Studio allow, so nothing else needs installing.

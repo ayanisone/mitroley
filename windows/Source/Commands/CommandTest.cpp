@@ -13,6 +13,8 @@
 #include "VoiceAgent.h"
 #include "Services/Dictation.h"
 #include "SubtitleTest.h"
+#include "Services/Update.h"
+#include "Services/Http.h"
 #include "Base/Settings.h"
 #include <cstdio>
 
@@ -644,6 +646,51 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
 
     // 17b. Subtitles and the voice isolator (SubtitleTest.cpp)
     subtitleChecks (store, [] (const std::string& n, bool ok, const std::string& d) { check (n, ok, d); }, sent, answer, testdata);
+
+    // 17c. Updates from GitHub Releases (Services/Update), all from canned answers
+    {
+        using namespace Update;
+        check ("update: versions compare by number", newer ("0.1.10", "0.1.9") && ! newer ("0.1.9", "0.1.10") && ! newer ("0.2.0", "0.2.0")
+                                                       && newer ("0.2", "0.1.99") && ! newer ("0.1.0-dev", "0.1.0") && newer ("1.0.0", "0.9"));
+        const Json list = Json::parse (R"([
+            {"tag_name":"momolay-v0.1.12","draft":false,"prerelease":false,"html_url":"https://example.test/12","assets":[
+                {"name":"momolay-win64.zip","browser_download_url":"https://example.test/12.zip"},
+                {"name":"momolay-win64.zip.sha256","browser_download_url":"https://example.test/12.sha"}]},
+            {"tag_name":"momolay-v0.1.14","draft":true,"prerelease":false,"assets":[
+                {"name":"momolay-win64.zip","browser_download_url":"x"},{"name":"momolay-win64.zip.sha256","browser_download_url":"y"}]},
+            {"tag_name":"momolay-v0.1.13","draft":false,"prerelease":false,"assets":[{"name":"momolay-win64.zip","browser_download_url":"z"}]},
+            {"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[
+                {"name":"momolay-win64.zip","browser_download_url":"x"},{"name":"momolay-win64.zip.sha256","browser_download_url":"y"}]}
+        ])");
+        auto best = pick (list);
+        check ("update: picks the newest complete momolay release", best && best->version == "0.1.12" && best->zipUrl == "https://example.test/12.zip"
+                                                                       && best->shaUrl == "https://example.test/12.sha",
+               best ? best->version : "none");
+        check ("update: SHA-256", sha256 ("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256 ("abc"));
+        const std::string script = swapScript (4242, pathFrom ("C:\\Temp\\momolay-update-0.1.12-x\\app"), pathFrom ("C:\\Users\\a b\\momolay"));
+        check ("update: the swap waits, copies, restarts and cleans up",
+               script.find ("PID eq 4242") != std::string::npos && script.find ("robocopy \"C:\\Temp\\momolay-update-0.1.12-x\\app\" \"C:\\Users\\a b\\momolay\" /E") != std::string::npos
+                   && script.find ("start \"\" \"C:\\Users\\a b\\momolay\\momolay.exe\"") != std::string::npos
+                   && script.find ("rmdir /s /q \"C:\\Temp\\momolay-update-0.1.12-x\"") != std::string::npos);
+
+        // A download that does not match its checksum is refused and leaves nothing behind.
+        int asked = 0;
+        auto before = net::intercept;
+        net::intercept = [&] (const net::Request& r) {
+            ++asked;
+            net::Response res;
+            res.status = 200;
+            res.body = r.url.ends_with (".sha") ? std::string (64, '0') + "  momolay-win64.zip\n" : std::string ("not the zip");
+            return res;
+        };
+        Release fake { "0.1.12", "https://example.test/12.zip", "https://example.test/12.sha", "" };
+        auto st = download (fake);
+        check ("update: a download with the wrong checksum is refused", st.folder.empty() && st.error.find ("checksum") != std::string::npos && asked == 2, st.error);
+        asked = 0;
+        auto none = Update::check();
+        check ("update: a build by hand never asks GitHub", version().find ("-dev") == std::string::npos || (! none && asked == 0), version());
+        net::intercept = before;
+    }
 
     // 18. The control server and momolay-mcp over stdio
     {

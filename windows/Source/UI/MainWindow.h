@@ -16,6 +16,7 @@ class SheetLayer;
 class RoomWindow;
 class VersionSwitch;
 class ClaudeHost;
+class UpdateBar;
 class SessionTabs;
 namespace Extras { class Splash; class CrashBar; }
 
@@ -78,6 +79,7 @@ private:
     std::unique_ptr<RoomWindow> room;
     std::unique_ptr<Extras::Splash> splash;
     std::unique_ptr<Extras::CrashBar> crashBar;
+    std::unique_ptr<UpdateBar> updateBar;     // a newer release on GitHub (Services/Update)
     std::unique_ptr<ClaudeHost> claude;     // the agents, the control server and the side panel's Claude half
     TimelineView* timelinePart = nullptr;   // owned by the timeline slot
     MixerView* mixerPart = nullptr;         // owned by the dock, or by its window while popped out
