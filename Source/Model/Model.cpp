@@ -82,6 +82,12 @@ std::string title (ReverbKind k) {
 
 MT_ENUM_STRINGS (FadeShape, { FadeShape::equalPower, "equalPower" }, { FadeShape::linear, "linear" }, { FadeShape::sCurve, "sCurve" },
                  { FadeShape::slow, "slow" }, { FadeShape::fast, "fast" })
+FadeShape bentShape (FadeShape s, double points) {
+    static const FadeShape byRise[] = { FadeShape::slow, FadeShape::sCurve, FadeShape::linear, FadeShape::equalPower, FadeShape::fast };
+    int i = 3;
+    for (int k = 0; k < 5; ++k) if (byRise[k] == s) i = k;
+    return byRise[std::clamp (i + (int) std::lround (points / 18), 0, 4)];
+}
 FadeShape fadeShapeFrom (const std::string& s) { for (auto& [k, n] : namesFadeShape()) if (s == n) return k; return FadeShape::equalPower; }
 std::string title (FadeShape s) {
     switch (s) { case FadeShape::equalPower: return "Equal power"; case FadeShape::linear: return "Linear"; case FadeShape::sCurve: return "S-curve";
@@ -255,6 +261,26 @@ std::pair<Clip, Clip> Crossfade::applied (double bStart, double aEnd, std::optio
     nb.fadeOut = std::min (nb.fadeOut, std::max (0.0, nb.duration - o));
     if (shape) { na.fadeOutShape = *shape; nb.fadeInShape = *shape; }
     return { na, nb };
+}
+
+void crossfadeOverlaps (Project& p, const Uuid& id) {
+    auto l = p.locateClip (id);
+    if (! l) return;
+    for (auto& x : p.tracks[(size_t) l->first].crossfades()) {
+        if (! ((x.a.id == id || x.b.id == id) && x.length() > 0.005)) continue;
+        auto [na, nb] = x.applied (x.start(), x.end());
+        if (auto la = p.locateClip (na.id)) p.tracks[(size_t) la->first].clips[(size_t) la->second] = na;
+        if (auto lb = p.locateClip (nb.id)) p.tracks[(size_t) lb->first].clips[(size_t) lb->second] = nb;
+    }
+}
+
+bool cutAway (Clip& c, double t) {
+    if (! (t > c.start + 0.01 && t < c.end() - 0.01)) return false;
+    if (t - c.start < c.end() - t) { c.setStart (t); c.fadeIn = std::min (c.fadeIn, 0.01); }
+    else { c.duration = t - c.start; c.fadeOut = std::min (c.fadeOut, 0.01); }
+    c.fadeIn = std::min (c.fadeIn, c.duration);
+    c.fadeOut = std::min (c.fadeOut, std::max (0.0, c.duration - c.fadeIn));
+    return true;
 }
 
 // MARK: - Tracks
@@ -447,6 +473,11 @@ std::optional<double> interpolate (const std::vector<Keyframe>& keys, double t, 
         if (a.curve && *a.curve == "hold") return a.value;
         double f = b.time > a.time ? (t - a.time) / (b.time - a.time) : 1;
         if (a.curve && *a.curve == "smooth") f = f * f * (3 - 2 * f);
+        // A bent stretch: a power curve, so it is smooth, never overshoots, and passes through both keyframes.
+        if (a.bend && std::abs (*a.bend) > 0.001) {
+            double power = 1 / std::max (0.03, 1 - std::min (0.97, std::abs (*a.bend)));
+            f = *a.bend > 0 ? std::pow (f, power) : 1 - std::pow (1 - f, power);
+        }
         if (isLogScale && a.value > 0 && b.value > 0) return std::exp (std::log (a.value) + f * (std::log (b.value) - std::log (a.value)));
         return a.value + f * (b.value - a.value);
     }

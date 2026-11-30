@@ -68,6 +68,10 @@ void deleteSelection (Store&);
 void duplicateTrack (Store&, const Uuid&);
 void duplicateClip (Store&);
 void splitClip (Store&, std::optional<Uuid> target = {}, std::optional<double> at = {});
+/// Cuts a clip at `t` and throws away its shorter side (the cut tool's right click).
+void cutAway (Store&, const Uuid& clip, double t);
+/// Clips on one track that now overlap the clip `id` get a crossfade the length of the overlap, keeping their curves.
+void crossfadeOverlaps (const Uuid& clip, Project&);
 void nudge (Store&, double direction);
 bool crossfade (Store&, std::optional<Uuid> clip = {});
 void setCrossfadeShape (Store&, const Uuid& a, const Uuid& b, FadeShape);
@@ -85,6 +89,10 @@ void editTrack (Store&, const Uuid& track, const std::function<void (Track&)>&);
 
 void addKey (Store&, const Uuid& track, AutoParam, Keyframe);
 void setKeyCurve (Store&, const Uuid& track, AutoParam, const Uuid& key, std::optional<std::string> curve);
+/// Bends the stretch from `key` to the next point (nil = straight). `live` for a drag (commit() at its end).
+void setKeyBend (Store&, const Uuid& track, AutoParam, const Uuid& key, std::optional<double> bend, bool live = false);
+/// The bend that puts a stretch's middle `share` of the way from its first value to its second (0.03 to 0.97).
+double bendFor (double share);
 void deleteKey (Store&, const Uuid& track, AutoParam, const Uuid& key);
 /// The value a track rests at when a parameter has no points (AutomationLane.resting).
 double resting (const Track&, AutoParam);

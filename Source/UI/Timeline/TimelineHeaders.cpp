@@ -10,7 +10,7 @@ bool inside (const visage::Bounds& b, visage::Point p) { return p.x >= b.x() && 
 
 // MARK: - Corner
 
-Corner::Corner (Shared& s) : sh (s) {
+Corner::Corner (Shared& s) : Glass (true), sh (s) {
     highlight.response = 0.3; highlight.damping = 0.8;
     press.response = 0.22; press.damping = 0.85;
     sync();
@@ -147,7 +147,7 @@ void Corner::gridMenu() {
 
 // MARK: - Headers
 
-Headers::Headers (Shared& s) : sh (s) {}
+Headers::Headers (Shared& s) : Glass (true), sh (s) {}
 
 Headers::~Headers() {
     if (editor) removeChild (editor.get());
@@ -156,11 +156,11 @@ Headers::~Headers() {
 Headers::Parts Headers::parts (const RowBox& r, const Track& t) const {
     Parts p;
     const float y = yOf (r.y), h = r.h;
-    const float indent = t.groupID ? 9.0f : 0.0f;
+    // No colour bar and no indent: the icon and the volume slider already carry the track's colour, and every track
+    // name starts at the same place whether or not the track plays into a bus.
     p.row = { 0, y, headerW, h };
-    p.bar = { 8 + indent, y + (h - 40) / 2, 3, 40 };
     const float top = y + (h - 43) / 2;
-    const float x0 = 8 + indent + 3 + 9, right = headerW - 10;
+    const float x0 = 8, right = headerW - 10;
     p.icon = { x0, top + 3, 14, 14 };
     p.solo = { right - 22, top, 22, 20 };
     p.mute = { right - 22 - 6 - 22, top, 22, 20 };
@@ -207,12 +207,6 @@ void Headers::drawTrack (visage::Canvas& c, const RowBox& r, const Track& t) {
     const bool moving = reordering && dTrack == t.id;
     const float a = moving ? 0.4f : 1.0f;
     if (selected (s, Selection::Kind::track, t.id)) { c.setColor (vc (Theme::raised())); c.fill (0, p.row.y(), headerW, p.row.height()); }
-
-    // The track's colour as a light that falls off down the bar, with a soft glow, instead of one flat stripe.
-    c.setColor (vc (kc.opacity (0.2 * a)));
-    c.roundedRectangle (p.bar.x() - 2, p.bar.y() - 3, p.bar.width() + 4, p.bar.height() * 0.6f, 3.5f);
-    c.setColor (visage::Brush::vertical (vc (kc.opacity (a)), vc (kc.opacity (0.22 * a))));
-    c.roundedRectangle (p.bar.x(), p.bar.y(), p.bar.width(), p.bar.height(), 1.5f);
 
     Icon::draw (c, Icon::of (t.kind), p.icon.x() + 1.5f, p.icon.y() + 1.5f, 11, vc (kc.opacity (a)));
     if (renaming != t.id)
@@ -564,6 +558,9 @@ void Headers::mouseDown (const visage::MouseEvent& e) {
                 return;
             }
             if (inside (p.name, e.position) && e.repeatClickCount() == 2) { rename (id); return; }
+            // Selected on the press itself. Clicking a track asks to see it: the panel on the right comes back.
+            if (! selected (s, Selection::Kind::track, id)) select (s, Selection::of (Selection::Kind::track, id));
+            if (s.sideHidden) { s.sideHidden = false; s.changed(); }
             drag = Drag::select;
             return;
         }

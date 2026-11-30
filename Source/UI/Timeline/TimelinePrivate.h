@@ -64,14 +64,16 @@ inline void hoverHint (std::string& shown, const std::string& now) {
 /// plain panel, which costs nothing.
 class Glass : public visage::Frame {
 public:
-    Glass();
+    /// `tint`: a steady tint with no blur (Themes.swift PanelTint), for the column of track names and the corner above
+    /// it. Blurred glass there looked one way while scrolling and another while zooming; a tint looks the same always.
+    explicit Glass (bool tint = false);
     /// Puts the blur on or takes it off, as the theme has a picture or not.
     void syncGlass();
 protected:
     void drawGlass (visage::Canvas&, float x, float y, float w, float h);
 private:
     std::unique_ptr<visage::BlurPostEffect> blur;
-    bool frosted = false;
+    bool frosted = false, tint = false;
 };
 
 /// The playhead: a line in the lanes, a line with a handle in the ruler strip. Its own small frame, so moving it
@@ -114,15 +116,16 @@ private:
     void drawTrack (visage::Canvas&, const RowBox&, const Track&, float right);
     void drawClip (visage::Canvas&, const Track&, const Clip&, float x, float y, float w, float h);
     void drawWave (visage::Canvas&, const Clip&, visage::Color, float x, float y, float w, float h, float alpha);
+    int waveColourMode() const;
     void drawFades (visage::Canvas&, const Clip&, float x, float y, float w, float h, float alpha);
     void drawCrossfade (visage::Canvas&, const Crossfade&, float x, float y, float w, float h);
     void drawLane (visage::Canvas&, const RowBox&, const Track&, AutoParam, float right);
     void drawGroup (visage::Canvas&, const RowBox&, float right);
 
     struct Hit {
-        enum class Kind { none, track, clip, crossfade, key, lane, group, master } kind = Kind::none;
+        enum class Kind { none, track, clip, crossfade, key, bend, lane, group, master } kind = Kind::none;
         const RowBox* row = nullptr;
-        Uuid clip, clipB, key;
+        Uuid clip, clipB, key;   // a bend handle: `key` is the stretch's first point
         float x = 0, y = 0, w = 0, h = 0;   // the clip, crossfade or key's box
     };
     Hit hitAt (visage::Point) const;
@@ -134,10 +137,15 @@ private:
 
     Shared& sh;
     std::optional<Uuid> hoverClip;
+    /// The cut tool's guide: the clip under the pointer and the time a click would split it at (Store.cutHover).
+    std::optional<std::pair<Uuid, double>> cutHover;
+    /// The stretch being bent: its first point, and the values at both ends.
+    std::optional<Uuid> bending;
+    double bendA = 0, bendB = 0;
     std::string hint;
 
     // The gesture under way, decided on pointer down.
-    enum class Mode { none, move, left, right, fadeIn, fadeOut, gain, tool, crossLeft, crossRight, crossSlide, key, marquee, lane };
+    enum class Mode { none, move, left, right, fadeIn, fadeOut, gain, tool, crossLeft, crossRight, crossSlide, key, bend, marquee, lane };
     Mode mode = Mode::none;
     Uuid gTrack, gClip;
     std::optional<Clip> origin;
@@ -247,7 +255,7 @@ public:
 private:
     void endRename (bool keep);
     struct Parts {
-        visage::Bounds row, bar, icon, name, mute, solo, volume, pan, meter;
+        visage::Bounds row, icon, name, mute, solo, volume, pan, meter;
         float spatialX = 0;
     };
     Parts parts (const RowBox&, const Track&) const;

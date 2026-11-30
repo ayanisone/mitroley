@@ -61,8 +61,8 @@ template <typename T, typename F> Json arr (const std::vector<T>& xs, F write) {
 Json write (const Vec3& p) { return Obj ({}).set ("x", p.x).set ("y", p.y).set ("z", p.z); }
 Vec3 readVec3 (const Json& v) { return { num (v, "x", 0), num (v, "y", 1), num (v, "z", 0) }; }
 
-Json write (const Keyframe& k) { return Obj (k.raw).set ("id", k.id).set ("time", k.time).set ("value", k.value).optS ("curve", k.curve); }
-Keyframe readKeyframe (const Json& v) { Keyframe k; k.raw = v; k.id = str (v, "id", newId()); k.time = num (v, "time", 0); k.value = num (v, "value", 0); k.curve = optStr (v, "curve"); return k; }
+Json write (const Keyframe& k) { return Obj (k.raw).set ("id", k.id).set ("time", k.time).set ("value", k.value).optS ("curve", k.curve).optD ("bend", k.bend); }
+Keyframe readKeyframe (const Json& v) { Keyframe k; k.raw = v; k.id = str (v, "id", newId()); k.time = num (v, "time", 0); k.value = num (v, "value", 0); k.curve = optStr (v, "curve"); k.bend = optNum (v, "bend"); return k; }
 
 Json write (const Space& s) {
     return Obj (s.raw).set ("id", s.id).set ("name", s.name).set ("hue", s.hue).set ("reverb", toString (s.reverb)).set ("wet", s.wet).set ("tone", s.tone)
