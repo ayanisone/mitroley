@@ -12,6 +12,7 @@
 #include "Engine/Exporter.h"
 #include "VoiceAgent.h"
 #include "Services/Dictation.h"
+#include "SubtitleTest.h"
 #include "Base/Settings.h"
 #include <cstdio>
 
@@ -640,6 +641,9 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
         Secrets::useOverride = true;
         Secrets::reload();
     }
+
+    // 17b. Subtitles and the voice isolator (SubtitleTest.cpp)
+    subtitleChecks (store, [] (const std::string& n, bool ok, const std::string& d) { check (n, ok, d); }, sent, answer, testdata);
 
     // 18. The control server and momolay-mcp over stdio
     {

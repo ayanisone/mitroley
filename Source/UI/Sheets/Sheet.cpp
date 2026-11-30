@@ -3,6 +3,7 @@
 #include "ExportSheet.h"
 #include "CutCheckSheet.h"
 #include "DubSheet.h"
+#include "SubtitleSheet.h"
 #include "UI/Look/Glass.h"
 
 #ifdef _WIN32
@@ -127,6 +128,7 @@ void SheetLayer::open (const std::string& w) {
     else if (w == "export") sheet = std::make_unique<ExportSheet> (store);
     else if (w == "cutcheck") sheet = std::make_unique<CutCheckSheet> (store);
     else if (w == "dub") sheet = std::make_unique<DubSheet> (store);
+    else if (w == "subtitles") sheet = std::make_unique<SubtitleSheet> (store);
     if (! sheet) { which.clear(); return; }
     store.showExport = w == "export";
     store.showSettings = w == "settings";

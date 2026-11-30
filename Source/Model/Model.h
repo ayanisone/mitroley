@@ -302,6 +302,16 @@ struct TrackMix {
     std::map<Uuid, double> sends;
 };
 
+/// One subtitle (Model.swift SubtitleLine): what was said, when, and the same words in Latin letters and in English
+/// once those have been made.
+struct SubtitleLine {
+    Uuid id = newId();
+    double start = 0, end = 0;
+    std::string speaker, text;
+    std::optional<std::string> roman, english;
+    Json raw;
+};
+
 struct Project {
     std::string name = "Untitled";
     double fps = 30, duration = 30;
@@ -322,6 +332,8 @@ struct Project {
     std::optional<MusicOptions> music;
     std::optional<Revision> revision;
     std::optional<std::string> previousVersion, nextVersion;
+    std::optional<std::vector<SubtitleLine>> subtitles;   // what is said in the film, for reading on the picture
+    std::optional<std::string> subtitleLanguage;         // the language it was spoken in, as ElevenLabs named it
     Json raw;
 
     static inline double viewFloor = 0;

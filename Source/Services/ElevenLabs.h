@@ -49,6 +49,17 @@ namespace ElevenLabs {
     std::vector<SpokenLine> transcribe (const Path& file);
     /// The words of a speech-to-text answer joined into lines (a new line when the speaker changes or after 0.9 s).
     std::vector<SpokenLine> lines (const Json& answer);
+    /// What ElevenLabs heard in a recording: the speech-to-text answer (scribe_v2, else scribe_v1).
+    Json heard (const Path& file);
+    /// The film's speech cut for reading on screen (ElevenLabs.captions): short lines that end at a pause, a full stop
+    /// or a change of speaker, none longer than two lines of a subtitle or about six seconds; and the language.
+    struct Captions { std::vector<SpokenLine> lines; std::optional<std::string> language; };
+    Captions captionLines (const Json& answer);
+    Captions captions (const Path& file);
+
+    /// The voice isolator: everything but the voice taken out of a recording. Returns the voice alone, as MP3.
+    net::Request isolateRequest (const std::string& key, const std::string& fileBytes, const std::string& ext, const std::string& boundary);
+    std::string isolate (const Path& file);
 
     net::Request voicesRequest (const std::string& key, std::optional<std::string> search, std::optional<std::string> token);
     std::vector<Voice> voices (std::optional<std::string> search = {});

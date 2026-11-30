@@ -216,6 +216,7 @@ void clipPanel (InspectorView& v, Form& f, const Uuid& id) {
     if (c0.take()) {
         f.add<SectionRow> ("Stems");
         f.add<ButtonsRow>()->add (say ("Split into Stems\xE2\x80\xA6"), [&v, id] { if (H::clipStems) H::clipStems (v.store, id); else v.notReady ("Splitting into stems"); });
+        f.add<ButtonsRow>()->add (say ("Isolate the Voiceâ¦"), [&v, id] { if (H::clipVoice) H::clipVoice (v.store, id); else v.notReady ("Isolating the voice"); });
         f.add<TextRow> (say ("ElevenLabs pulls this sound apart into voice, drums, bass, guitar, piano and other, each on its own track at the same place. Made for music. It uses credits."));
     }
 
