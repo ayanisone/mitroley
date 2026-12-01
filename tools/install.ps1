@@ -49,8 +49,10 @@ $tmp = Join-Path $env:TEMP ("momolay-install-" + [guid]::NewGuid().ToString("N")
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $zip = Join-Path $tmp "momolay-win64.zip"
-    Invoke-WebRequest -Headers $headers -Uri $best.Zip -OutFile $zip
-    $want = ((Invoke-WebRequest -Headers $headers -Uri $best.Sha).Content -split "\s+")[0].Trim().ToLower()
+    Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $best.Zip -OutFile $zip
+    $shaFile = Join-Path $tmp "momolay-win64.zip.sha256"
+    Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $best.Sha -OutFile $shaFile
+    $want = ((Get-Content $shaFile -Raw) -split "\s+")[0].Trim().ToLower()
     $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
     if ($want.Length -ne 64 -or $got -ne $want) { throw "The download does not match its checksum ($got, expected $want). Nothing was installed." }
     $unpacked = Join-Path $tmp "app"
