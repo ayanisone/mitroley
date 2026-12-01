@@ -42,6 +42,8 @@ std::string swapScript (unsigned long pid, const Path& from, const Path& to);
 /// Writes and starts that script for this process and this app's folder. The caller then saves and quits.
 /// False (with `error`) when the app's folder cannot be written, e.g. under Program Files.
 bool startSwap (const Path& staged, std::string& error);
+/// Adds a line to %APPDATA%\momolay\update.log (the last checks and choices, for explaining a missing or odd update).
+void note (const std::string& line);
 /// The folder this executable is in.
 Path appFolder();
 

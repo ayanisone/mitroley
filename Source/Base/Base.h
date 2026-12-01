@@ -41,6 +41,9 @@ template <typename T> constexpr T clamp (T v, T lo, T hi) { return std::min (hi,
 std::string lower (std::string_view);
 std::string upper (std::string_view);
 std::string trim (std::string_view);
+/// A name that is safe as one Windows file or folder name: no \ / : * ? " < > | or control characters, no trailing dots
+/// or spaces, not a reserved device name (CON, NUL, COM1...), at most 80 characters (whole UTF-8 characters), else "Untitled".
+std::string safeFileName (std::string_view);
 bool equalsIgnoringCase (std::string_view, std::string_view);
 bool startsWith (std::string_view s, std::string_view prefix);
 bool endsWith (std::string_view s, std::string_view suffix);

@@ -410,7 +410,7 @@ void MainWindow::layout() {
     if (sheets) sheets->setBounds (0, 0, W, H);
     if (splash) splash->setBounds (0, 0, W, H);
     if (crashBar) crashBar->setBounds (std::round (x + cw / 2 - Extras::CrashBar::kWidth / 2), std::round (pictureH - Extras::CrashBar::kHeight - 14), Extras::CrashBar::kWidth, Extras::CrashBar::kHeight);
-    if (updateBar) updateBar->setBounds (std::round (x + cw / 2 - UpdateBar::kWidth / 2), std::round (pictureH - UpdateBar::kHeight - 14), UpdateBar::kWidth, UpdateBar::kHeight);
+    if (updateBar) updateBar->setBounds (std::round (x + cw / 2 - UpdateBar::kWidth / 2), 64, UpdateBar::kWidth, UpdateBar::kHeight);   // under the session tabs, clear of the transport
 }
 
 void MainWindow::styleTitleBar() {

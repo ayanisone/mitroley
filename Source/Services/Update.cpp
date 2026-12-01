@@ -1,5 +1,6 @@
 #include "Services/Update.h"
 #include "Services/Http.h"
+#include <ctime>
 #include <fstream>
 #ifdef _WIN32
 #include <windows.h>
@@ -87,11 +88,28 @@ std::optional<Release> pick (const Json& releases) {
     return best;
 }
 
+void note (const std::string& line) {
+    // %APPDATA%\momolay\update.log: the last few checks, so a missing offer can be explained. Never holds anything private.
+    if (net::intercept) return;
+    const Path file = appDataFolder() / "update.log";
+    std::error_code ec;
+    if (std::filesystem::file_size (file, ec) > 64 * 1024) std::filesystem::remove (file, ec);
+    std::ofstream f (file, std::ios::app);
+    const std::time_t t = std::time (nullptr);
+    char when[32] {};
+    std::strftime (when, sizeof (when), "%Y-%m-%d %H:%M:%S", std::localtime (&t));
+    f << when << "  " << line << "\n";
+}
+
 std::optional<Release> check() {
     if (version().find ("-dev") != std::string::npos) return std::nullopt;
     auto res = net::send (get ("https://api.github.com/repos/" + repository() + "/releases?per_page=30", 20));
-    if (res.status != 200) return std::nullopt;
+    if (res.status != 200) {
+        note ("check failed: " + (res.error.empty() ? "HTTP " + std::to_string (res.status) : res.error) + " (this is " + version() + ")");
+        return std::nullopt;
+    }
     auto rel = pick (res.json());
+    note ("this is " + version() + ", newest on GitHub " + (rel ? rel->version : std::string ("none")) + " (" + std::to_string (res.body.size()) + " bytes)");
     if (rel && newer (rel->version, version())) return rel;
     return std::nullopt;
 }

@@ -14,6 +14,7 @@ UpdateBar::UpdateBar (Store& s) : store (s) {
     addChild (&primary);
     addChild (&secondary);
     primary.onClick = [this] {
+        Update::note ("pressed " + std::string (state == State::offer ? "Update" : state == State::ready ? "Restart Now" : "Open Page"));
         if (state == State::offer && found) {
             enter (State::downloading);
             workerDone = false;
@@ -40,6 +41,7 @@ UpdateBar::UpdateBar (Store& s) : store (s) {
         }
     };
     secondary.onClick = [this] {
+        Update::note ("pressed Not Now / Later / Close");
         if (found) { store.settings().set ("updateSkipped", found->version); store.settings().save(); }
         enter (State::done);
     };
@@ -93,6 +95,7 @@ void UpdateBar::timerCallback() {
         worker.join();
         workerDone = false;
         std::lock_guard g (lock);
+        Update::note (staged.error.empty() ? "downloaded and checked " + (found ? found->version : std::string()) : "download failed: " + staged.error);
         enter (staged.error.empty() ? State::ready : State::failed);
     } else if (state == State::downloading) {
         redraw();   // the moving dots

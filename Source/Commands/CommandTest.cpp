@@ -692,6 +692,19 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
         net::intercept = before;
     }
 
+    // 17d. Session names Windows takes: short, no reserved names or forbidden characters (the stress test made a 3000-character one)
+    {
+        const std::string longName = safeFileName (std::string (3000, 'a'));
+        check ("session names are made safe for Windows", longName.size() == 80 && safeFileName ("CON") == "_CON" && safeFileName ("nul.txt") == "_nul.txt"
+                   && safeFileName ("a:b*c?") == "a-b-c-" && safeFileName ("  . ") == "Untitled" && safeFileName ("Scene 1.") == "Scene 1"
+                   && safeFileName (std::string (79, 'x') + "\xc3\xa9\xc3\xa9") == std::string (79, 'x') + "\xc3\xa9",
+               std::to_string (longName.size()) + " characters");
+        const Path before = store.folder;
+        auto made = call (c, "new_session", { { "name", std::string (500, 'b') + "?" } });
+        check ("new_session keeps a long name short", made.is_object() && made.value ("name", std::string()).size() <= 82, made.value ("name", std::string()).substr (0, 20));
+        store.open (before);   // the checks after this one work on the test session
+    }
+
     // 18. The control server and momolay-mcp over stdio
     {
         ControlServer server (c);

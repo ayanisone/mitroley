@@ -2,6 +2,7 @@
 #include "SelfTest.h"
 #include "DSP/ConformTool.h"
 #include "Commands/CommandTest.h"
+#include "Commands/StressTest.h"
 #include "UI/MainWindow.h"
 #include "UI/Extras.h"
 #include "UI/Sessions.h"
@@ -10,6 +11,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <objbase.h>
 #include <shellapi.h>
 #endif
 
@@ -42,6 +44,10 @@ void attachConsole() {
 }
 
 int run() {
+    // This thread is the window's, and the file dialogs (New, Open, Import, Export) need it to be a single-threaded COM
+    // apartment. Claimed first thing: otherwise miniaudio, starting the sound device on this thread, makes it
+    // multi-threaded, and every file dialog after that hangs the app (the New Session freeze). Never uninitialised.
+    CoInitializeEx (nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     mt::Extras::installCrashHandler();
     auto args = arguments();
     // momolay --selftest <folder>: renders a small project offline and checks the engine. Prints ALL PASSED.
@@ -69,6 +75,13 @@ int run() {
         if (args[i] == "--commandtest") {
             attachConsole();
             return mt::CommandTest::run (i + 1 < args.size() ? args[i + 1] : "", i + 2 < args.size() ? args[i + 2] : "");
+        }
+
+    // momolay --stresstest <testdata> [rounds]: sessions, tabs, undo, every tool, broken files and the engine, hammered.
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i] == "--stresstest") {
+            attachConsole();
+            return mt::StressTest::run (i + 1 < args.size() ? args[i + 1] : "testdata", i + 2 < args.size() ? std::atoi (args[i + 2].c_str()) : 12);
         }
 
     mt::Store store;

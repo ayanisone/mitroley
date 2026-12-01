@@ -16,6 +16,10 @@
 #include <cstdio>
 #include <functional>
 #include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#include <objbase.h>
+#endif
 #include "Engine/EngineAPI.h"
 
 extern "C" {
@@ -976,6 +980,17 @@ int run (const std::string& folder) {
             check ("rebuild after idle", true, t > 0.05 ? fmt ("a rested engine was rebuilt twice for other sessions and plays on (clock %.2f s)", t)
                                                        : std::string ("a rested engine was rebuilt twice for other sessions (no output device to play on)"));
         }
+#ifdef _WIN32
+        // The sound device was started on this thread above. File dialogs need it to stay a single-threaded COM
+        // apartment: miniaudio once turned it multi-threaded, and New Session froze the app in its Save dialog.
+        {
+            APTTYPE type {};
+            APTTYPEQUALIFIER qualifier {};
+            const bool got = SUCCEEDED (CoGetApartmentType (&type, &qualifier));
+            check ("file dialogs can open after the sound device starts", got && (type == APTTYPE_MAINSTA || type == APTTYPE_STA),
+                   got ? fmt ("this thread's COM apartment is type %d (STA is 0, MTA 1, main STA 3)", (int) type) : std::string ("COM is not set up on this thread"));
+        }
+#endif
 
         // 9. Fold-downs of the 7.1.4 mix, on synthetic channels.
         downmixChecks (check);

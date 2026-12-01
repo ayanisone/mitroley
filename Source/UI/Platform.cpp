@@ -192,6 +192,37 @@ std::optional<std::string> askText (const std::string& title, const std::string&
     return a.result;
 }
 
+namespace {
+INT_PTR CALLBACK choiceProc (HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowTextW (h, (const wchar_t*) lp);
+        SetFocus (GetDlgItem (h, 200));
+        return FALSE;
+    }
+    if (msg == WM_COMMAND && (LOWORD (wp) == 200 || LOWORD (wp) == 201 || LOWORD (wp) == IDCANCEL)) {
+        EndDialog (h, LOWORD (wp));
+        return TRUE;
+    }
+    return FALSE;
+}
+} // namespace
+
+SaveChoice askSave (const std::string& title, const std::string& text) {
+    const std::wstring t = wide (title), body = wide (text);
+    std::vector<WORD> tpl;
+    DLGTEMPLATE d { DS_MODALFRAME | DS_CENTER | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, 4, 0, 0, 236, 72 };
+    auto* p = (WORD*) &d;
+    tpl.insert (tpl.end(), p, p + sizeof (d) / sizeof (WORD));
+    tpl.push_back (0); tpl.push_back (0);
+    putWords (tpl, t);
+    tpl.push_back (9); putWords (tpl, L"Segoe UI");
+    item (tpl, SS_LEFT, 8, 8, 220, 32, 101, 0x0082, body);
+    item (tpl, BS_DEFPUSHBUTTON | WS_TABSTOP, 62, 50, 54, 14, 200, 0x0080, L"Save");
+    item (tpl, BS_PUSHBUTTON | WS_TABSTOP, 120, 50, 54, 14, 201, 0x0080, L"Don't Save");
+    item (tpl, BS_PUSHBUTTON | WS_TABSTOP, 178, 50, 50, 14, IDCANCEL, 0x0080, L"Cancel");
+    const INT_PTR r = DialogBoxIndirectParamW (GetModuleHandleW (nullptr), (LPCDLGTEMPLATEW) tpl.data(), owner(), choiceProc, (LPARAM) t.c_str());
+    return r == 200 ? SaveChoice::save : r == 201 ? SaveChoice::dontSave : SaveChoice::cancel;
+}
 bool askYesNo (const std::string& title, const std::string& text) {
     return MessageBoxW (owner(), wide (text).c_str(), wide (title).c_str(), MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
@@ -199,6 +230,7 @@ bool askYesNo (const std::string& title, const std::string& text) {
 #else
 std::optional<std::string> askText (const std::string&, const std::string&, const std::string&, const std::string&) { return std::nullopt; }
 bool askYesNo (const std::string&, const std::string&) { return false; }
+SaveChoice askSave (const std::string&, const std::string&) { return SaveChoice::cancel; }
 std::optional<Path> chooseFolder (const std::string&, const Path&) { return std::nullopt; }
 std::vector<Path> chooseFiles (const std::string&, const std::vector<FileKind>&, bool, const Path&) { return {}; }
 std::optional<Path> chooseSave (const std::string&, const std::string&, const Path&, const std::vector<FileKind>&) { return std::nullopt; }
