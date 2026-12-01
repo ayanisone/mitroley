@@ -263,6 +263,8 @@ MainWindow::MainWindow (Store& s) : store (s), flag ((Theme::setCurrent (s.theme
     browserHandle->onReset = [this] { store.settings().set ("browserWidth", 380); layout(); };
 
     onCloseRequested().set ([this] {
+        // Closing keeps the work: the session is saved first, as Restart Now and switching tabs do.
+        store.save();
         // The windows of its own go with the main one.
         if (dockWindow) dockWindow->close();
         if (pictureWindow) pictureWindow->close();
