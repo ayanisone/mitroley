@@ -465,9 +465,7 @@ CommandResult Commands::quick (const std::string& name, const Json& a) {
     auto& p = store.project;
     if (name == "get_project") return { describe() };
     if (name == "new_session") {
-        auto n = str (a, "name").value_or ("Untitled");
-        for (auto& c : n) if (c == '/' || c == '\\') c = '-';
-        if (n.empty()) n = "Untitled";
+        const auto n = safeFileName (str (a, "name").value_or ("Untitled"));   // short, and a name Windows takes
         store.save();
         auto dir = sessionsFolder();
         auto url = dir / pathFrom (n);

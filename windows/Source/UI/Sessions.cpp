@@ -26,12 +26,7 @@ Path folder (Store& s) {
     return u;
 }
 
-std::string tidy (const std::string& name) {
-    std::string s;
-    for (char c : name) s += (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') ? '-' : c;
-    s = trim (s);
-    return s.empty() ? "Untitled" : s;
-}
+std::string tidy (const std::string& name) { return safeFileName (name); }
 
 namespace {
 
@@ -79,9 +74,9 @@ void busy (Store& s, const std::string& what) { s.busy = what; s.changed(); }
 
 } // namespace
 
-bool create (Store& s, const Path& at) {
+bool create (Store& s, const Path& at, bool saveFirst) {
     if (! replaceable (at)) { s.say ("There is already a folder called " + utf8 (at.filename()) + " there with other files in it. Choose another name.", true); return false; }
-    s.save();
+    if (saveFirst) s.save();
     std::error_code ec;
     fs::remove_all (at, ec);
     fs::create_directories (at, ec);
@@ -214,8 +209,22 @@ bool rename (Store& s, const std::string& raw) {
 // MARK: - The File menu
 
 void newSessionAsking (Store& s) {
+    // With a session open, ask first, as Windows apps do: Save keeps it and then asks where the new one goes;
+    // Don't Save leaves it as it was last saved and starts "Untitled" in the sessions folder at once; Cancel stays.
+    if (! s.folder.empty()) {
+        const auto choice = Platform::askSave ("New Session", "Save the changes to \xe2\x80\x9c" + s.project.name + "\xe2\x80\x9d before starting a new session?");
+        if (choice == Platform::SaveChoice::cancel) return;
+        if (choice == Platform::SaveChoice::dontSave) {
+            auto base = folder (s);
+            auto url = base / "Untitled";
+            for (int n = 2; fs::exists (url); ++n) url = base / pathFrom ("Untitled " + std::to_string (n));
+            create (s, url, false);
+            return;
+        }
+        if (! s.save()) return;   // the store has said why
+    }
     auto url = Platform::chooseSave ("New Session", "Untitled", folder (s));
-    if (url) create (s, asSessionFolder (*url));
+    if (url) create (s, asSessionFolder (*url), false);
 }
 
 void openAsking (Store& s) {

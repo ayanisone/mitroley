@@ -120,7 +120,11 @@ static Path knownFolder ([[maybe_unused]] int which) {
 #endif
 }
 
-Path appDataFolder() { return knownFolder (0) / "momolay"; }
+Path appDataFolder() {
+    // MOMOLAY_DATA_DIR moves settings, keys and reports elsewhere (the stress test runs in a folder of its own).
+    if (auto d = envVar ("MOMOLAY_DATA_DIR"); ! d.empty()) return pathFrom (d);
+    return knownFolder (0) / "momolay";
+}
 
 std::string envVar (const char* name) {
 #ifdef _WIN32
@@ -176,4 +180,27 @@ double nowSeconds() {
     return duration<double> (steady_clock::now().time_since_epoch()).count();
 }
 
+} // namespace mt
+
+namespace mt {
+std::string safeFileName (std::string_view raw) {
+    std::string s;
+    for (unsigned char c : raw) {
+        if (c < 32 || c == 127) s += ' ';
+        else if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') s += '-';
+        else s += (char) c;
+    }
+    s = trim (s);
+    // At most 80 characters, cut on a character boundary, so the session's files stay well inside Windows' path limit.
+    size_t chars = 0, cut = s.size();
+    for (size_t i = 0; i < s.size(); ++i)
+        if (((unsigned char) s[i] & 0xc0) != 0x80 && ++chars > 80) { cut = i; break; }
+    s.resize (cut);
+    while (! s.empty() && (s.back() == '.' || s.back() == ' ')) s.pop_back();
+    const std::string upper = [&] { std::string u; for (char c : s.substr (0, s.find ('.'))) u += (char) std::toupper ((unsigned char) c); return trim (u); }();
+    static const char* reserved[] = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                                      "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+    for (auto* r : reserved) if (upper == r) { s = "_" + s; break; }
+    return s.empty() ? "Untitled" : s;
+}
 } // namespace mt

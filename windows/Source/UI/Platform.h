@@ -26,6 +26,9 @@ void openPath (const Path&);
 std::optional<std::string> askText (const std::string& title, const std::string& info, const std::string& value, const std::string& setLabel = "Set");
 /// A question with Yes and No, owned by the main window.
 bool askYesNo (const std::string& title, const std::string& text);
+/// Save / Don't Save / Cancel, as Windows apps ask before leaving a document (Save is the default button).
+enum class SaveChoice { save, dontSave, cancel };
+SaveChoice askSave (const std::string& title, const std::string& text);
 
 /// The video and audio files the app takes (FoleyApp.swift videoTypes, audioTypes).
 const std::vector<FileKind>& videoKinds();

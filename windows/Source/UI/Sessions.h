@@ -15,7 +15,7 @@ std::string tidy (const std::string&);
 
 /// Makes an empty session in `at` and makes it the open one (Store.create(at:)). The session open before is saved.
 /// A folder that is there already is replaced only when it is a session or empty.
-bool create (Store&, const Path& at);
+bool create (Store&, const Path& at, bool saveFirst = true);
 /// A new session called `name` in the sessions folder, numbered if the name is taken (Store.create(named:)).
 void createNamed (Store&, const std::string& name);
 /// Opens a session folder, saving the one open before, and puts it at the top of the recent list.
