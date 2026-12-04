@@ -749,6 +749,27 @@ final class Commands {
             out["shape_up_from_equal_power"] = FadeShape.equalPower.bent(by: 20).rawValue
             out["shape_down_two"] = FadeShape.equalPower.bent(by: -40).rawValue
             return CommandResult(json: out)
+        case "debug_stretch":
+            // Not listed as a tool: stretches a file and reports the new length.
+            let made = try TimeStretch.render(URL(fileURLWithPath: a.str("path") ?? ""), factor: a.num("factor") ?? 1, to: URL(fileURLWithPath: a.str("out") ?? ""))
+            return CommandResult(json: ["seconds": made])
+        case "debug_unstretch":
+            // Not listed as a tool: stretches the first long clip to 150%, removes the stretch, and reports whether the clip
+            // came back as it was. Then undoes both.
+            guard let t = store.project.tracks.first(where: { $0.clips.contains { $0.duration > 0.4 && $0.take != nil } }),
+                  let c = t.clips.first(where: { $0.duration > 0.4 && $0.take != nil }) else { return CommandResult(json: ["ok": false]) }
+            func now() -> Clip? { store.layoutClip(c.id) }
+            store.stretchClip(c.id, to: c.duration * 1.5)
+            for _ in 0..<100 { try await Task.sleep(nanoseconds: 50_000_000); if now()?.stretchSource != nil { break } }
+            let stretched = now()
+            store.removeStretch(c.id)
+            let back = now()
+            store.undo(); store.undo()
+            return CommandResult(json: ["was": [c.duration, c.offset, Double(c.activeTake)], "stretched": [stretched?.duration ?? -1, stretched?.offset ?? -1, Double(stretched?.activeTake ?? -1)],
+                                        "after_remove": [back?.duration ?? -1, back?.offset ?? -1, Double(back?.activeTake ?? -1)], "restored_by_undo": now() == c])
+        case "debug_agents":
+            // Not listed as a tool: which Claude conversations the open session has.
+            return CommandResult(json: ["session": store.project.name, "agents": store.agents.map { "\($0.name) \($0.id.uuidString.prefix(8)) entries:\($0.entries.count) running:\($0.running)" }])
         case "debug_scroll":
             // Not listed as a tool: zooms in, scrolls the timeline sideways for a few seconds and reports how often the main thread got a turn.
             if let to = a.num("to"), let sv = Self.timelineScrollView() {

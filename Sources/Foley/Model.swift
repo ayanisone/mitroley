@@ -183,6 +183,9 @@ struct SpaceTemplate: Identifiable {
 // MARK: - Timeline content
 
 struct Take: Codable, Equatable, Identifiable {
+    /// For a time-stretched take: the file it was made from, and how many times longer the stretch made it.
+    var stretchOf: String?
+    var stretchBy: Double?
     var id = UUID()
     var file: String       // relative to the project folder, or absolute
     var duration: Double

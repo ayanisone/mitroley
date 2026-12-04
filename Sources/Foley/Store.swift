@@ -132,6 +132,25 @@ final class Store {
     @ObservationIgnored let library = Library()
     /// Claude, up to four at once: each has its own conversation and sees a note of what the others are doing.
     var agents: [AgentState] = [AgentState(name: "Agent 1")]
+    /// Each open session's own Claude conversations, kept while another tab is showing. One panel shared by every
+    /// tab meant a conversation begun in one session carried on, and made its changes, in whichever was open.
+    @ObservationIgnored private var agentsByTab: [String: (agents: [AgentState], index: Int)] = [:]
+
+    /// Puts this session's conversations away and brings out the ones that belong to `next`. Claude is stopped first
+    /// if it is still working: its commands act on the session that is open, so it must not carry on into another.
+    func switchAgents(to next: URL) {
+        let from = folder.standardizedFileURL.path, to = next.standardizedFileURL.path
+        guard from != to else { return }
+        let working = agents.filter(\.running)
+        if !working.isEmpty {
+            working.forEach { $0.stop() }
+            say("Claude was stopped in \(folder.deletingPathExtension().lastPathComponent): it only works in the session that is open.")
+        }
+        agentsByTab[from] = (agents, agentIndex)
+        if let kept = agentsByTab[to] { agents = kept.agents; agentIndex = kept.index } else { agents = [AgentState(name: "Agent 1")]; agentIndex = 0 }
+    }
+    /// The same session under a new name keeps its conversations.
+    func carryAgents(to next: URL) { agentsByTab[next.standardizedFileURL.path] = (agents, agentIndex) }
     var agentIndex = 0
     var agent: AgentState { agents[min(max(0, agentIndex), agents.count - 1)] }
     var anyAgentRunning: Bool { agents.contains { $0.running } }
@@ -302,6 +321,7 @@ final class Store {
     func create(at url: URL) {
         save()
         try? FileManager.default.removeItem(at: url)
+        switchAgents(to: url)
         folder = url
         project = Project.starter()
         project.name = url.deletingPathExtension().lastPathComponent
@@ -330,6 +350,7 @@ final class Store {
     /// Closes a tab. The session stays on disk. The last tab cannot be closed: there is always a session open.
     func closeTab(_ tab: URL) {
         guard tabs.count > 1, let i = tabs.firstIndex(of: tab) else { return }
+        defer { agentsByTab[tab.standardizedFileURL.path] = nil }
         if isCurrent(tab) {
             let next = tabs[i == tabs.count - 1 ? i - 1 : i + 1]
             guard open(next) else { return }
@@ -356,6 +377,7 @@ final class Store {
         }
         save()
         for t in p.tracks.indices { for c in p.tracks[t].clips.indices { p.tracks[t].clips[c].pending = 0 } }
+        switchAgents(to: url)
         folder = url
         project = p
         ready = true

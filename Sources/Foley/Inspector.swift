@@ -250,6 +250,17 @@ struct ClipPanel: View {
                 live { $0.rate = abs(v - 1) < 0.02 ? nil : v }
             }
         }
+        // Speed changes the pitch with the length, like tape. Stretch changes the length alone.
+        Menu {
+            ForEach([50, 67, 75, 90, 95, 105, 110, 125, 150, 200], id: \.self) { pc in
+                Button("\(pc)% of its length") { store.stretchClip(clip.id, to: clip.duration * Double(pc) / 100) }
+            }
+            if clip.stretchSource != nil {
+                Divider()
+                Button("Remove Time Stretch") { store.removeStretch(clip.id) }
+            }
+        } label: { Text(clip.stretchSource == nil ? "Time Stretch (keeps pitch)" : "Time Stretch (keeps pitch) · stretched") }
+        .hint("Makes the clip longer or shorter without changing its pitch. Or hold Option and drag the clip's right edge.")
         Field(title: "Fade in", value: shortTime(clip.fadeIn)) { slide(\.fadeIn, 0...max(0.1, min(6, clip.duration)), reset: 0.01) }
         Field(title: "Fade out", value: shortTime(clip.fadeOut)) { slide(\.fadeOut, 0...max(0.1, min(6, clip.duration)), reset: 0.05) }
         Field(title: "Fade in shape") {

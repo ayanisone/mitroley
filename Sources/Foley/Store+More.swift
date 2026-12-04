@@ -41,6 +41,9 @@ extension Store {
     }
 
     /// Cuts a clip in two at a time: the given clip, or the selected one at the playhead.
+    /// The clip as it is now.
+    func layoutClip(_ id: UUID) -> Clip? { project.locate(clip: id).map { project.tracks[$0.track].clips[$0.clip] } }
+
     /// Cuts a clip at `t` and throws away its shorter side.
     func cutAway(_ id: UUID, at t: Double) {
         guard let l = project.locate(clip: id) else { return }

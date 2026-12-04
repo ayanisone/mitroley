@@ -1067,6 +1067,8 @@ struct ClipView: View {
     @State private var moved = false
     @State private var snapped: Double?
     @State private var cut: Double?
+    /// Option was held when the right edge was grabbed: the drag stretches the sound, it does not trim it.
+    @State private var stretching = false
     /// Where the cut tool's guide line is, inside the clip.
     @State private var cutX: CGFloat?
     @State private var hovering = false
@@ -1209,6 +1211,7 @@ struct ClipView: View {
                     }
                 }
             }
+            if clip.stretchSource != nil { Button("Remove Time Stretch") { store.removeStretch(clip.id) } }
             Button("Remove Fades") { edit { $0.fadeIn = 0; $0.fadeOut = 0 } }
             Menu("Move to Track") {
                 ForEach(store.project.tracks.filter { $0.id != track.id }) { t in
@@ -1256,7 +1259,7 @@ struct ClipView: View {
                     case .pointer:
                         if let m = fadeHandle(at: x, y) { mode = m }
                         else if x < 7 { mode = .left }
-                        else if x > width - 7 { mode = .right }
+                        else if x > width - 7 { mode = .right; stretching = NSEvent.modifierFlags.contains(.option) }
                         else { mode = .move }
                     case .gain: mode = .gain
                     case .fade: mode = x < width / 2 ? .fadeIn : .fadeOut
@@ -1327,8 +1330,16 @@ struct ClipView: View {
                         c.offset = max(0, off)
                     case .right:
                         let e = snap(o.end + dt, length: 0, targets)
-                        let longest = o.loop ? Double.infinity : source - o.offset
-                        c.duration = min(longest, max(0.05, e - o.start))
+                        if stretching {
+                            // Option held: the same sound over a new length. While dragging it is shown by changing
+                            // the speed; on release it is made again at its own pitch.
+                            let d = min(o.duration * 10, max(o.duration / 10, max(0.05, e - o.start)))
+                            c.rate = o.speed * o.duration / d
+                            c.duration = d
+                        } else {
+                            let longest = o.loop ? Double.infinity : source - o.offset
+                            c.duration = min(longest, max(0.05, e - o.start))
+                        }
                     case .fadeIn:
                         c.fadeIn = min(o.duration - o.fadeOut, max(0, o.fadeIn + dt))
                         // Dragging the handle up or down bends the curve.
@@ -1361,6 +1372,10 @@ struct ClipView: View {
                         p.tracks[d].clips.append(p.tracks[l.track].clips.remove(at: l.clip))
                     }
                 }
+                if stretching, moved, let o = origin, let l = store.layoutClip(clip.id) {
+                    store.stretchClip(clip.id, to: l.duration, from: o, undoable: false)
+                }
+                stretching = false
                 // Moved or trimmed into a neighbour on its track: the overlap becomes a crossfade.
                 if moved, mode == .move || mode == .left || mode == .right {
                     store.live { p in store.crossfadeOverlaps(of: clip.id, in: &p) }
