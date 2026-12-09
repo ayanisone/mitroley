@@ -84,6 +84,8 @@ int run() {
             return mt::StressTest::run (i + 1 < args.size() ? args[i + 1] : "testdata", i + 2 < args.size() ? std::atoi (args[i + 2].c_str()) : 12);
         }
 
+    // Time stretch renders on a worker thread and puts its take in on this one.
+    mt::Store::postToUi = [] (std::function<void()> f) { visage::runOnEventThread (std::move (f)); };
     mt::Store store;
     if (! args.empty() && std::filesystem::exists (mt::pathFrom (args[0]) / "project.json")) store.open (mt::pathFrom (args[0]));
     else if (auto last = store.settings().string ("lastSession"); ! last.empty() && std::filesystem::exists (mt::pathFrom (last) / "project.json"))

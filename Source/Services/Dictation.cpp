@@ -25,6 +25,26 @@ std::string Dictation::lead (const std::string& typed) {
     return typed + " ";
 }
 
+std::string Dictation::joined (const std::string& a, const std::string& b) {
+    if (a.empty() || b.empty() || a.back() == ' ' || a.back() == '\n') return a + b;
+    return a + " " + b;
+}
+
+std::string Dictation::Transcript::hear (const std::string& text) {
+    if (text.empty()) return this->text();
+    const auto old = heard;
+    auto low = [] (std::string x) { for (auto& c : x) c = (char) std::tolower ((unsigned char) c); return x; };
+    if (old.size() > 12 && text.size() < old.size() / 2 && low (old).rfind (low (text.substr (0, 8)), 0) != 0) settle();
+    heard = text;
+    return this->text();
+}
+
+std::string Dictation::Transcript::settle (const std::optional<std::string>& final) {
+    if (final && ! final->empty()) heard = *final;
+    if (! heard.empty()) { lead = joined (lead, heard); heard.clear(); }
+    return lead;
+}
+
 std::string Dictation::explain (int32_t hr) {
     switch ((uint32_t) hr) {
         case 0x80045509u:   // SPERR_SPEECH_PRIVACY_POLICY_NOT_ACCEPTED
@@ -80,35 +100,49 @@ void Dictation::run (std::string lead, std::function<void (const std::string&)> 
             return;
         }
         std::mutex textLock;
-        std::string heard;   // the phrases finished so far
+        Transcript said { lead, {} };   // kept across pauses and across the recogniser's sessions
         auto session = recognizer.ContinuousRecognitionSession();
+        // Silence alone does not end listening; only the person does.
+        session.AutoStopSilenceTimeout (std::chrono::hours (24));
         auto hyp = recognizer.HypothesisGenerated ([&] (auto&&, SpeechRecognitionHypothesisGeneratedEventArgs const& a) {
             if (generation != mine) return;
             std::string now;
-            { std::lock_guard g (textLock); now = heard + winrt::to_string (a.Hypothesis().Text()); }
-            if (update) update (lead + now);
+            { std::lock_guard g (textLock); now = said.hear (winrt::to_string (a.Hypothesis().Text())); }
+            if (update) update (now);
         });
         auto res = session.ResultGenerated ([&] (auto&&, SpeechContinuousRecognitionResultGeneratedEventArgs const& a) {
             if (generation != mine) return;
             auto r = a.Result();
             if (r.Status() != SpeechRecognitionResultStatus::Success || r.Text().empty()) return;
             std::string now;
-            { std::lock_guard g (textLock); heard += winrt::to_string (r.Text()) + " "; now = heard; }
-            if (update) update (lead + now);
+            { std::lock_guard g (textLock); now = said.settle (winrt::to_string (r.Text())); }
+            if (update) update (now);
         });
-        std::atomic<bool> ended { false };
+        std::atomic<bool> ended { false }, failed { false };
         auto done = session.Completed ([&] (auto&&, SpeechContinuousRecognitionCompletedEventArgs const& a) {
-            ended = true;
             auto s = a.Status();
             if (s != SpeechRecognitionResultStatus::Success && s != SpeechRecognitionResultStatus::UserCanceled
-                && s != SpeechRecognitionResultStatus::TimeoutExceeded && generation == mine)
+                && s != SpeechRecognitionResultStatus::TimeoutExceeded && generation == mine) {
+                failed = true;
                 fail (s == SpeechRecognitionResultStatus::MicrophoneUnavailable ? std::string ("No microphone was found.")
                       : s == SpeechRecognitionResultStatus::AudioQualityFailure ? std::string ("The microphone could not be heard clearly.")
                       : std::string ("Listening stopped."));
+            }
+            ended = true;
         });
         // Starting the session is what turns the microphone on; Windows asks the person here the first time.
         session.StartAsync().get();
-        while (generation == mine && ! ended) std::this_thread::sleep_for (std::chrono::milliseconds (40));
+        while (generation == mine && ! failed) {
+            if (ended) {
+                // The recogniser ended a stretch on its own (a long pause, its own time limit). What was heard stays,
+                // and listening carries on with a new stretch after it.
+                { std::lock_guard g (textLock); said.settle(); }
+                ended = false;
+                try { session.StartAsync().get(); } catch (...) { break; }
+                continue;
+            }
+            std::this_thread::sleep_for (std::chrono::milliseconds (40));
+        }
         if (! ended) { try { session.StopAsync().get(); } catch (...) {} }
         recognizer.HypothesisGenerated (hyp);
         session.ResultGenerated (res);

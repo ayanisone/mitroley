@@ -100,8 +100,8 @@ std::map<std::string, std::string>& load() {
 }
 }
 
-std::string name (Key k) { return k == Key::elevenLabs ? "elevenlabs" : k == Key::anthropic ? "anthropic" : "sarvam"; }
-std::string env (Key k) { return k == Key::elevenLabs ? "ELEVENLABS_API_KEY" : k == Key::anthropic ? "ANTHROPIC_API_KEY" : "SARVAM_API_KEY"; }
+std::string name (Key k) { return k == Key::elevenLabs ? "elevenlabs" : k == Key::anthropic ? "anthropic" : k == Key::deepseek ? "deepseek" : "sarvam"; }
+std::string env (Key k) { return k == Key::elevenLabs ? "ELEVENLABS_API_KEY" : k == Key::anthropic ? "ANTHROPIC_API_KEY" : k == Key::deepseek ? "DEEPSEEK_API_KEY" : "SARVAM_API_KEY"; }
 Path file() { return fileOverride.empty() ? appDataFolder() / "keys.json" : fileOverride; }
 void reload() { std::lock_guard g (lock); cache.reset(); }
 

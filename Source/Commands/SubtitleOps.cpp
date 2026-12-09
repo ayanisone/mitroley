@@ -1,5 +1,6 @@
 #include "SubtitleOps.h"
 #include "Services/Secrets.h"
+#include "Services/DeepSeek.h"
 #include "Media/Media.h"
 #include <fstream>
 
@@ -54,13 +55,13 @@ void makeSubtitles (Store& s) {
             }, false);
             setSubtitlesOn (s, true);
         });
-        if (Secrets::has (Secrets::Key::anthropic) || Secrets::has (Secrets::Key::sarvam)) {
+        if (Secrets::has (Secrets::Key::anthropic) || Secrets::has (Secrets::Key::sarvam) || Secrets::has (Secrets::Key::deepseek)) {
             setBusy (s, "Romanising and translating");
             translateSubtitles (s);
             const auto n = heard.lines.size();
             onUi ([&] { s.say ("Subtitles are ready: " + std::to_string (n) + " lines, in the original, romanised and English."); });
         } else {
-            onUi ([&] { s.say ("Subtitles are ready in the original language. Add an Anthropic or Sarvam key in Settings for romanised and English."); });
+            onUi ([&] { s.say ("Subtitles are ready in the original language. Add an Anthropic, DeepSeek or Sarvam key in Settings for romanised and English."); });
         }
     } catch (const std::exception& e) {
         std::string why = e.what();
@@ -71,14 +72,17 @@ void makeSubtitles (Store& s) {
 void translateSubtitles (Store& s) {
     std::vector<std::string> texts;
     std::optional<std::string> language;
-    bool sarvam = false;
+    bool sarvam = false, deep = false;
+    std::string deepModel;
     onUi ([&] {
         if (s.project.subtitles) for (auto& l : *s.project.subtitles) texts.push_back (l.text);
         language = s.project.subtitleLanguage;
         sarvam = useSarvam (s);
+        deep = DeepSeek::chosen (s.settings().string ("assistantBackend", "claude"));
+        deepModel = s.settings().string ("deepseekModel");
     });
     if (texts.empty()) return;
-    auto done = sarvam ? Subtitles::sarvam (texts) : Subtitles::claude (texts, language);
+    auto done = sarvam ? Subtitles::sarvam (texts) : Subtitles::claude (texts, language, deep, deepModel);
     onUi ([&] {
         s.mutate ([&] (Project& p) {
             if (! p.subtitles || p.subtitles->size() != done.size()) return;

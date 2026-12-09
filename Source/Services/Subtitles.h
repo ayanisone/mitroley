@@ -29,7 +29,11 @@ namespace Subtitles {
     net::Request claudeRequest (const std::string& key, const std::vector<std::string>& batch, const std::optional<std::string>& language);
     /// Reads Claude's answer for a batch of `count` lines; throws ServiceError with the Mac's words when it cannot.
     std::vector<Annotated> readClaude (const net::Response&, size_t count);
-    std::vector<Annotated> claude (const std::vector<std::string>& lines, const std::optional<std::string>& language);
+    /// With Claude, or with DeepSeek when it is the assistant chosen in Settings or the only key saved (Subtitles.swift).
+    std::vector<Annotated> claude (const std::vector<std::string>& lines, const std::optional<std::string>& language,
+                                   bool deepseekChosen = false, const std::string& deepseekModel = {});
+    /// Reads DeepSeek's answer (words with a JSON array in them) for a batch of `count` lines.
+    std::vector<Annotated> readDeepSeek (const std::string& text, size_t count);
 
     // Sarvam: made for Indian languages. Each line is turned into Latin letters and into English, one request for each.
     net::Request sarvamRequest (const std::string& key, const std::string& path, const Json& body);

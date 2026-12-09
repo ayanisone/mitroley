@@ -1,7 +1,8 @@
 // Speech to text for the Claude panel (Dictation.swift), with Windows' own recogniser
 // (Windows.Media.SpeechRecognition through C++/WinRT, part of the Windows SDK: no new dependency). Words appear as
 // they are spoken. Nothing listens until the person presses the microphone button, and it stops when they press it
-// again, send, or close the panel. Windows asks for the microphone itself (Settings > Privacy & security >
+// again, send, or close the panel. Pauses do not stop it: what was said stays, and listening carries on (the
+// recogniser's session is started again whenever it ends on its own) until it is stopped. Windows asks for the microphone itself (Settings > Privacy & security >
 // Microphone); a refusal comes back as `problem`.
 #pragma once
 
@@ -28,6 +29,21 @@ public:
 
     /// What goes before the words heard: the typed text, with a space when it does not end in one.
     static std::string lead (const std::string& typed);
+    /// `a` and `b` joined with one space between them where one is needed (Dictation.swift joined).
+    static std::string joined (const std::string& a, const std::string& b);
+
+    /// What has been said so far, kept across pauses (Dictation.swift's lead and heard): `lead` is everything settled
+    /// (what was typed, then every stretch of speech already finished), `heard` the stretch being heard now.
+    struct Transcript {
+        std::string lead, heard;
+        /// A new guess at the stretch being heard. After a pause a recogniser can begin its text again from the first
+        /// new word: much shorter than what it had and not the same beginning means a new stretch, so the old one is kept.
+        std::string hear (const std::string& text);
+        /// The stretch is finished (a phrase result, or the session ended): it is kept, and the next starts after it.
+        std::string settle (const std::optional<std::string>& final = std::nullopt);
+        std::string text() const { return joined (lead, heard); }
+    };
+
     /// What to tell the person when the recogniser fails with this HRESULT.
     static std::string explain (int32_t hresult);
 

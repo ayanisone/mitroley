@@ -1,4 +1,5 @@
 #include "ClaudePanel.h"
+#include "Services/DeepSeek.h"
 #include "Services/Secrets.h"
 #include "Commands/InspectorHooks.h"
 #include <visage/windowing.h>
@@ -118,9 +119,11 @@ private:
         };
         y += 2;
         if (list.empty()) {
-            text ("Claude watches the video, reads the storyboard and fits the sound: scenes, spaces, levels, fades, positions.", 13, vc (Theme::secondary()), pad, w);
+            const bool deep = panel.deepseekChosen();
+            text (deep ? "DeepSeek reads the session and the storyboard and fits the sound: scenes, spaces, levels, fades, positions. It cannot see the picture, so give it a storyboard or shot list."
+                       : "Claude watches the video, reads the storyboard and fits the sound: scenes, spaces, levels, fades, positions.", 13, vc (Theme::secondary()), pad, w);
             y += 10;
-            if (Secrets::has (Secrets::Key::anthropic)) {
+            if (Secrets::has (deep ? Secrets::Key::deepseek : Secrets::Key::anthropic)) {
                 const bool video = panel.store.project.video.has_value();
                 for (auto& s : starters()) {
                     if (c) {
@@ -135,7 +138,7 @@ private:
                 }
                 if (! video) { text ("Add a video first.", 12, vc (Theme::tertiary()), pad, w); y += 10; }
             } else {
-                button ("Add an Anthropic API Key\xe2\x80\xa6", true, [this] { panel.store.showSettings = true; panel.store.changed(); });
+                button (deep ? "Add a DeepSeek API Key\xe2\x80\xa6" : "Add an Anthropic API Key\xe2\x80\xa6", true, [this] { panel.store.showSettings = true; panel.store.changed(); });
                 y += 14;
             }
             y += 8;
@@ -324,7 +327,7 @@ ClaudePanel::ClaudePanel (Store& s, Agents& a) : store (s), agents (a) {
     stop.onClick = [this] { agents.active().stop(); refresh(); };
     effort.setIcon (Icon::chevronUpDown);
     effort.onClick = [this] { effortMenu(); };
-    Hints::attach (effort, "How hard Claude thinks before it acts, and which model it uses. Applies from the next message.");
+    Hints::attach (effort, "Which assistant answers (Claude or DeepSeek), which model it uses, and how hard Claude thinks before it acts. Applies from the next message.");
     attachButton.onClick = [this] { attach(); };
     Hints::attach (attachButton, "Attach files for Claude to read: notes, a brief, a script, pictures, a PDF.");
 
@@ -369,6 +372,8 @@ void ClaudePanel::send (const std::string& raw) {
     auto e = store.settings().string ("claudeEffort", "high");
     agent.effort = e == "low" || e == "medium" || e == "high" ? e : "high";
     agent.defaultModel = store.settings().string ("claudeModel", "claude-opus-5-5");
+    agent.deepseek = deepseekChosen();
+    agent.deepseekModel = store.settings().string ("deepseekModel");
     dictation.stop();
     auto with = files;
     editor->setText (visage::String (""));
@@ -453,24 +458,59 @@ void ClaudePanel::dictate() {
     refresh();
 }
 
+bool ClaudePanel::deepseekChosen() const { return DeepSeek::chosen (store.settings().string ("assistantBackend", "claude")); }
+
+void ClaudePanel::fetchDeepSeekModels() {
+    // DeepSeek's own list of models, asked for once the key is there (again if the key changes).
+    const auto hint = Secrets::hint (Secrets::Key::deepseek).value_or ("");
+    if (hint.empty() || hint == deepseekListedFor || deepseekAsking) return;
+    auto key = Secrets::get (Secrets::Key::deepseek);
+    if (! key) return;
+    deepseekListedFor = hint;
+    deepseekAsking = true;
+    auto life = alive;
+    std::thread ([this, life, k = *key] {
+        std::vector<std::string> list;
+        try { list = DeepSeek::models (k); } catch (...) {}
+        visage::runOnEventThread ([this, life, list] { if (! *life) return; deepseekModels = list; deepseekAsking = false; });
+    }).detach();
+}
+
 void ClaudePanel::effortMenu() {
     auto& agent = agents.active();
     const auto e = store.settings().string ("claudeEffort", "high");
     const auto m = agent.model.empty() ? store.settings().string ("claudeModel", "claude-opus-5-5") : agent.model;
+    const bool deep = deepseekChosen();
+    const auto dm = store.settings().string ("deepseekModel");
     visage::PopupMenu menu;
-    menu.addOption (1, "Low      Fastest and cheapest. Small, clear jobs").select (e == "low");
-    menu.addOption (2, "Medium   A balance").select (e == "medium");
-    menu.addOption (3, "High     Thinks longest. Best for fitting a whole film").select (e == "high");
+    menu.addOption (50, "Claude").select (! deep);
+    menu.addOption (51, "DeepSeek").select (deep);
     menu.addBreak();
-    for (size_t i = 0; i < models().size(); ++i) menu.addOption (10 + (int) i, models()[i].second).select (models()[i].first == m);
-    menu.onSelection() = [this] (int id) {
+    if (deep) {
+        if (! Secrets::has (Secrets::Key::deepseek)) menu.addOption (60, "Add a DeepSeek API Key\xe2\x80\xa6");
+        else if (deepseekModels.empty()) menu.addOption (61, dm.empty() ? "The first one DeepSeek offers" : dm).enable (false);
+        for (size_t i = 0; i < deepseekModels.size(); ++i)
+            menu.addOption (100 + (int) i, deepseekModels[i]).select (deepseekModels[i] == dm || (dm.empty() && i == 0));
+    } else {
+        menu.addOption (1, "Low      Fastest and cheapest. Small, clear jobs").select (e == "low");
+        menu.addOption (2, "Medium   A balance").select (e == "medium");
+        menu.addOption (3, "High     Thinks longest. Best for fitting a whole film").select (e == "high");
+        menu.addBreak();
+        for (size_t i = 0; i < models().size(); ++i) menu.addOption (10 + (int) i, models()[i].second).select (models()[i].first == m);
+    }
+    auto listed = deepseekModels;
+    menu.onSelection() = [this, listed] (int id) {
         if (id >= 1 && id <= 3) store.settings().set ("claudeEffort", id == 1 ? "low" : id == 2 ? "medium" : "high");
         if (id >= 10 && id < 10 + (int) models().size()) {
             // Each agent keeps its own model; the choice is also the starting point for new ones.
             agents.active().model = models()[(size_t) id - 10].first;
             store.settings().set ("claudeModel", models()[(size_t) id - 10].first);
         }
+        if (id == 50 || id == 51) store.settings().set ("assistantBackend", id == 51 ? "deepseek" : "claude");
+        if (id == 60) { store.showSettings = true; }
+        if (id >= 100 && id < 100 + (int) listed.size()) store.settings().set ("deepseekModel", listed[(size_t) id - 100]);
         store.settings().save();
+        store.changed();
         refresh();
     };
     menu.show (&effort);
@@ -527,7 +567,10 @@ void ClaudePanel::refresh() {
     clear.setVisible (! agent.entries().empty());
     stop.setVisible (running);
     effort.setVisible (! running);
-    effort.setText (capitalised (store.settings().string ("claudeEffort", "high")));
+    const bool deep = deepseekChosen();
+    effort.setText (deep ? std::string ("DeepSeek") : capitalised (store.settings().string ("claudeEffort", "high")));
+    editor->setDefaultText (visage::String (deep ? "Tell DeepSeek what to do with the sound" : "Tell Claude what to do with the sound"));
+    if (deep) fetchDeepSeekModels();
     attachButton.setText (files.empty() ? "Attach" : "Attach (" + std::to_string (files.size()) + ")");
     layoutTabs();
     resized();
@@ -565,7 +608,7 @@ void ClaudePanel::resized() {
 void ClaudePanel::draw (visage::Canvas& c) {
     const float W = width(), H = height();
     Icons::draw (c, Icon::sparkle, pad, (headerH - 15) / 2, 15, 15, white (1), 1.3f);
-    drawText (c, "Claude", 15, true, white (1), pad + 22, 0, 120, headerH);
+    drawText (c, deepseekChosen() ? "DeepSeek" : "Claude", 15, true, white (1), pad + 22, 0, 120, headerH);
     const float footer = 62 + 16 + 30 + 8 + 16 + (editing ? 20 : 0);
     c.setColor (black (0.2f));
     c.rectangle (0, H - footer, W, footer);

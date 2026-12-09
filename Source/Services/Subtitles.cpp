@@ -1,4 +1,5 @@
 #include "Subtitles.h"
+#include "DeepSeek.h"
 #include "Secrets.h"
 #include <future>
 #include <thread>
@@ -88,12 +89,34 @@ std::vector<Annotated> readClaude (const net::Response& res, size_t count) {
     return out;
 }
 
-std::vector<Annotated> claude (const std::vector<std::string>& lines, const std::optional<std::string>& language) {
+std::vector<Annotated> readDeepSeek (const std::string& text, size_t count) {
+    const auto a = text.find ('['), b = text.rfind (']');
+    Json rows;
+    if (a != std::string::npos && b != std::string::npos && a < b) rows = Json::parse (text.substr (a, b - a + 1), nullptr, false);
+    if (! rows.is_array() || rows.size() != count)
+        throw ServiceError ("DeepSeek's translation came back in a shape that could not be read. Try again.");
+    std::vector<Annotated> out;
+    for (auto& r : rows) {
+        auto field = [&r] (const char* k) { return r.is_object() && r.contains (k) && r[k].is_string() ? r[k].get<std::string>() : std::string(); };
+        out.push_back ({ field ("roman"), field ("english") });
+    }
+    return out;
+}
+
+std::vector<Annotated> claude (const std::vector<std::string>& lines, const std::optional<std::string>& language, bool deepseekChosen, const std::string& deepseekModel) {
+    // DeepSeek does this when it is the assistant chosen in Settings, or when it is the only key there is.
+    auto deepKey = Secrets::get (Secrets::Key::deepseek);
+    const bool deep = deepKey && (deepseekChosen || ! Secrets::has (Secrets::Key::anthropic));
     auto key = Secrets::get (Secrets::Key::anthropic);
-    if (! key) throw ServiceError ("Add your Anthropic API key in Settings to romanise and translate the subtitles.");
+    if (! deep && ! key) throw ServiceError ("Add an Anthropic or DeepSeek API key in Settings to romanise and translate the subtitles.");
     std::vector<Annotated> out;
     for (size_t i = 0; i < lines.size(); i += batchSize) {
         std::vector<std::string> batch (lines.begin() + (ptrdiff_t) i, lines.begin() + (ptrdiff_t) std::min (lines.size(), i + batchSize));
+        if (deep) {
+            auto part = readDeepSeek (DeepSeek::ask (claudePrompt (batch, language), *deepKey, deepseekModel), batch.size());
+            out.insert (out.end(), part.begin(), part.end());
+            continue;
+        }
         auto part = readClaude (net::send (claudeRequest (*key, batch, language)), batch.size());
         out.insert (out.end(), part.begin(), part.end());
     }

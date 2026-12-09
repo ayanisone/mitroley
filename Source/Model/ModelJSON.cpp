@@ -78,8 +78,12 @@ Space readSpace (const Json& v) {
     return s;
 }
 
-Json write (const Take& t) { return Obj (t.raw).set ("id", t.id).set ("file", t.file).set ("duration", t.duration); }
-Take readTake (const Json& v) { Take t; t.raw = v; t.id = str (v, "id", newId()); t.file = str (v, "file"); t.duration = num (v, "duration", 0); return t; }
+Json write (const Take& t) { return Obj (t.raw).set ("id", t.id).set ("file", t.file).set ("duration", t.duration).optS ("stretchOf", t.stretchOf).optD ("stretchBy", t.stretchBy); }
+Take readTake (const Json& v) {
+    Take t; t.raw = v; t.id = str (v, "id", newId()); t.file = str (v, "file"); t.duration = num (v, "duration", 0);
+    t.stretchOf = optStr (v, "stretchOf"); t.stretchBy = optNum (v, "stretchBy");
+    return t;
+}
 
 Json write (const Clip& c) {
     return Obj (c.raw).set ("id", c.id).set ("name", c.name).set ("start", c.start).set ("duration", c.duration).set ("offset", c.offset).set ("gain", c.gain)

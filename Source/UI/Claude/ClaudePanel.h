@@ -41,6 +41,13 @@ private:
     void send (const std::string& text);
     void attach();
     void effortMenu();
+    /// DeepSeek answers in place of Claude ("assistantBackend" in Settings).
+    bool deepseekChosen() const;
+    /// Asks DeepSeek for its models once its key is there; the menu lists them.
+    void fetchDeepSeekModels();
+    std::vector<std::string> deepseekModels;
+    std::string deepseekListedFor;
+    bool deepseekAsking = false;
     void layoutTabs();
     void add (const Path&);
     void rename (int index);
