@@ -48,7 +48,15 @@ enum Secrets {
         case elevenLabs = "elevenlabs"
         case anthropic = "anthropic"
         case sarvam = "sarvam"
-        var env: String { self == .elevenLabs ? "ELEVENLABS_API_KEY" : self == .anthropic ? "ANTHROPIC_API_KEY" : "SARVAM_API_KEY" }
+        case deepseek = "deepseek"
+        var env: String {
+            switch self {
+            case .elevenLabs: "ELEVENLABS_API_KEY"
+            case .anthropic: "ANTHROPIC_API_KEY"
+            case .sarvam: "SARVAM_API_KEY"
+            case .deepseek: "DEEPSEEK_API_KEY"
+            }
+        }
     }
     private static var cache: [String: String]?
     private static var fileURL: URL { AppPaths.support.appendingPathComponent("keys.json") }

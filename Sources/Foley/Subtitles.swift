@@ -25,7 +25,11 @@ enum Translator {
     static let model = "claude-sonnet-5-5"
 
     static func annotate(_ lines: [String], language: String?) async throws -> [(roman: String, english: String)] {
-        guard let key = Secrets.get(.anthropic) else { throw ServiceError(message: "Add your Anthropic API key in Settings to romanise and translate the subtitles.") }
+        // DeepSeek does this when it is the assistant chosen in Settings, or when it is the only key there is.
+        let deepKey = Secrets.get(.deepseek)
+        let deep = deepKey != nil && (DeepSeek.chosen || !Secrets.has(.anthropic))
+        let key = Secrets.get(.anthropic) ?? ""
+        guard deep || !key.isEmpty else { throw ServiceError(message: "Add an Anthropic or DeepSeek API key in Settings to romanise and translate the subtitles.") }
         var out: [(String, String)] = []
         var index = 0
         // In batches, so a long film does not run past what one answer can hold.
@@ -45,6 +49,15 @@ enum Translator {
 
             \(numbered)
             """
+            if deep, let deepKey {
+                let text = try await DeepSeek.ask(prompt, key: deepKey)
+                guard let a = text.firstIndex(of: "["), let b = text.lastIndex(of: "]"), a < b,
+                      let rows = try? JSONSerialization.jsonObject(with: Data(text[a...b].utf8)) as? [[String: Any]], rows.count == batch.count else {
+                    throw ServiceError(message: "DeepSeek's translation came back in a shape that could not be read. Try again.")
+                }
+                out += rows.map { (($0["roman"] as? String) ?? "", ($0["english"] as? String) ?? "") }
+                continue
+            }
             var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
             req.httpMethod = "POST"
             req.timeoutInterval = 300

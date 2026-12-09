@@ -6,6 +6,10 @@ import AppKit
 struct ClaudePanel: View {
     @AppStorage("claudeEffort") private var effort = "high"
     @AppStorage("claudeModel") private var model = "claude-opus-5-5"
+    /// Which assistant answers here, and DeepSeek's model. The same choices as in Settings.
+    @AppStorage("assistantBackend") private var assistant = "claude"
+    @AppStorage("deepseekModel") private var deepseekModel = ""
+    @State private var deepseekModels: [String] = []
     @State private var dictation = Dictation()
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +40,7 @@ struct ClaudePanel: View {
         let agent = store.agent
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Label("Claude", systemImage: "sparkle").font(.system(size: 15, weight: .semibold))
+                Label(assistant == "deepseek" ? "DeepSeek" : "Claude", systemImage: "sparkle").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 if !agent.entries.isEmpty {
                     Button("Clear") { agent.reset() }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.secondary)
@@ -144,7 +148,7 @@ struct ClaudePanel: View {
                         }
                     }
                 }
-                QuietEditor(placeholder: "Tell Claude what to do with the sound", text: $input, height: 62) {
+                QuietEditor(placeholder: (assistant == "deepseek" ? "Tell DeepSeek what to do with the sound" : "Tell Claude what to do with the sound"), text: $input, height: 62) {
                     if !agent.running, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send(input) }
                 }
                 if let problem = dictation.problem {
@@ -165,16 +169,33 @@ struct ClaudePanel: View {
                                     }
                                 }
                             }
-                            Section("Model") {
-                                ForEach([("claude-opus-5-5", "Claude Opus 5.5"), ("claude-fable-5-2", "Claude Fable 5.2"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")], id: \.0) { m in
-                                    // Each agent keeps its own model; the choice is also the starting point for new ones.
-                                    Toggle(m.1, isOn: Binding(get: { (agent.model ?? model) == m.0 }, set: { if $0 { agent.model = m.0; model = m.0 } }))
+                            Section("Assistant") {
+                                Toggle("Claude", isOn: Binding(get: { assistant != "deepseek" }, set: { if $0 { assistant = "claude" } }))
+                                Toggle("DeepSeek", isOn: Binding(get: { assistant == "deepseek" }, set: { if $0 { assistant = "deepseek" } }))
+                            }
+                            if assistant == "deepseek" {
+                                Section("DeepSeek model") {
+                                    if !Secrets.has(.deepseek) {
+                                        Button("Add a DeepSeek API Key…") { store.showSettings = true }
+                                    } else if deepseekModels.isEmpty {
+                                        Text(deepseekModel.isEmpty ? "The first one DeepSeek offers" : deepseekModel)
+                                    }
+                                    ForEach(deepseekModels, id: \.self) { m in
+                                        Toggle(m, isOn: Binding(get: { deepseekModel == m || (deepseekModel.isEmpty && m == deepseekModels.first) }, set: { if $0 { deepseekModel = m } }))
+                                    }
+                                }
+                            } else {
+                                Section("Model") {
+                                    ForEach([("claude-opus-5-5", "Claude Opus 5.5"), ("claude-fable-5-2", "Claude Fable 5.2"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")], id: \.0) { m in
+                                        // Each agent keeps its own model; the choice is also the starting point for new ones.
+                                        Toggle(m.1, isOn: Binding(get: { (agent.model ?? model) == m.0 }, set: { if $0 { agent.model = m.0; model = m.0 } }))
+                                    }
                                 }
                             }
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "gauge.with.dots.needle.50percent").font(.system(size: 11, weight: .semibold))
-                                Text(effort.capitalized).font(.system(size: 12, weight: .semibold))
+                                Text(assistant == "deepseek" ? "DeepSeek" : effort.capitalized).font(.system(size: 12, weight: .semibold))
                                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.tertiary)
                             }
                             .foregroundStyle(Color.white)
@@ -183,7 +204,12 @@ struct ClaudePanel: View {
                             .contentShape(Capsule())
                         }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                        .hint("How hard Claude thinks before it acts, and which model it uses. Applies from the next message.")
+                        .hint("Which assistant answers (Claude or DeepSeek), which model it uses, and how hard Claude thinks before it acts. Applies from the next message.")
+                        // DeepSeek's own list of models, asked for once the key is there.
+                        .task(id: "\(assistant)\(Secrets.hint(.deepseek) ?? "")") {
+                            guard assistant == "deepseek", let key = Secrets.get(.deepseek) else { return }
+                            deepseekModels = (try? await DeepSeek.models(key: key)) ?? []
+                        }
                     }
                     Button { attach() } label: {
                         Image(systemName: "paperclip")
@@ -285,9 +311,10 @@ struct ClaudePanel: View {
     }
 
     @ViewBuilder private var intro: some View {
-        Text("Claude watches the video, reads the storyboard and fits the sound: scenes, spaces, levels, fades, positions.")
+        Text(assistant == "deepseek" ? "DeepSeek reads the session and the storyboard and fits the sound: scenes, spaces, levels, fades, positions. It cannot see the picture, so give it a storyboard or shot list."
+                                     : "Claude watches the video, reads the storyboard and fits the sound: scenes, spaces, levels, fades, positions.")
             .font(.system(size: 13)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
-        if Secrets.has(.anthropic) {
+        if Secrets.has(DeepSeek.chosen ? .deepseek : .anthropic) {
             ForEach(starters, id: \.self) { s in
                 Button { send(s) } label: {
                     HStack {
@@ -307,7 +334,7 @@ struct ClaudePanel: View {
                 Text("Add a video first.").font(.system(size: 12)).foregroundStyle(Theme.tertiary)
             }
         } else {
-            Button("Add an Anthropic API Key…") { store.showSettings = true }.buttonStyle(PillButtonStyle(prominent: true))
+            Button(DeepSeek.chosen ? "Add a DeepSeek API Key…" : "Add an Anthropic API Key…") { store.showSettings = true }.buttonStyle(PillButtonStyle(prominent: true))
         }
 
         SectionTitle("Or drive it from Claude Code")
@@ -385,6 +412,11 @@ struct SettingsSheet: View {
     @State private var anthropicProblem: String?
     @State private var sarvam = ""
     @State private var sarvamProblem: String?
+    @State private var deepseek = ""
+    @State private var deepseekProblem: String?
+    @State private var deepseekModels: [String] = []
+    @AppStorage("assistantBackend") private var assistant = "claude"
+    @AppStorage("deepseekModel") private var deepseekModel = ""
     @AppStorage("subtitleBy") private var subtitleBy = "claude"
     @State private var checking = false
     @AppStorage("claudeModel") private var claudeModel = "claude-opus-5-5"
@@ -566,6 +598,32 @@ struct SettingsSheet: View {
                 Text("Claude Fable 5.2").tag("claude-fable-5-2")
                 Text("Claude Sonnet 5.5").tag("claude-sonnet-5-5")
             }
+            SectionTitle("DeepSeek")
+            Picker("Assistant", selection: $assistant) {
+                Text("Claude").tag("claude")
+                Text("DeepSeek").tag("deepseek")
+            }
+            SecureField(Secrets.has(.deepseek) ? "Paste a new key to replace the saved one" : "DeepSeek API key (optional)", text: $deepseek)
+                .textFieldStyle(.roundedBorder)
+            if let deepseekProblem {
+                Label(deepseekProblem, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let hint = Secrets.hint(.deepseek) {
+                Text(hint).font(.system(size: 11.5)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                TextField("Model, as DeepSeek names it", text: $deepseekModel).textFieldStyle(.roundedBorder)
+                Menu("Choose") {
+                    if deepseekModels.isEmpty { Text(Secrets.has(.deepseek) ? "Loading the list" : "Save a key to see the list") }
+                    ForEach(deepseekModels, id: \.self) { m in Button(m) { deepseekModel = m } }
+                }
+                .fixedSize()
+            }
+            .task(id: Secrets.hint(.deepseek)) {
+                guard let key = Secrets.get(.deepseek) else { return }
+                deepseekModels = (try? await DeepSeek.models(key: key)) ?? []
+            }
+            Caption("Use DeepSeek in place of Claude, for example when Claude credits run out. It runs the same commands on the session. It cannot see pictures, so it works from the session, the scenes, the storyboard and transcripts, not from frames of the film. Leave the model empty to use the first one DeepSeek offers.")
             SectionTitle("Sarvam")
             SecureField(Secrets.has(.sarvam) ? "Paste a new key to replace the saved one" : "Sarvam API key (optional)", text: $sarvam)
                 .textFieldStyle(.roundedBorder)
@@ -580,7 +638,7 @@ struct SettingsSheet: View {
                 Text("Sarvam").tag("sarvam")
             }
             Caption("Sarvam is made for Indian languages. It turns subtitle lines into Latin letters and into English. The listening itself is still done by ElevenLabs, which gives the time of every word; Sarvam's own listening only takes clips under 30 seconds.")
-            Text("Keys are stored on this Mac in a file only your account can read, and are sent only to the service they belong to. When Claude works on a session, frames of the video and the storyboard are sent to Anthropic.")
+            Text("Keys are stored on this Mac in a file only your account can read, and are sent only to the service they belong to. When Claude works on a session, frames of the video and the storyboard are sent to Anthropic. With DeepSeek as the assistant, the session's details and the storyboard are sent to DeepSeek, and no pictures.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
 
             HStack {
@@ -593,8 +651,11 @@ struct SettingsSheet: View {
                     anthropicProblem = a.isEmpty ? nil : Secrets.problem(a)
                     let sv = sarvam.trimmingCharacters(in: .whitespacesAndNewlines)
                     sarvamProblem = sv.isEmpty ? nil : Secrets.problem(sv)
-                    if anthropicProblem != nil || sarvamProblem != nil { return }
+                    let ds = deepseek.trimmingCharacters(in: .whitespacesAndNewlines)
+                    deepseekProblem = ds.isEmpty ? nil : Secrets.problem(ds)
+                    if anthropicProblem != nil || sarvamProblem != nil || deepseekProblem != nil { return }
                     if !sv.isEmpty { Secrets.set(.sarvam, sv); sarvam = "" }
+                    if !ds.isEmpty { Secrets.set(.deepseek, ds); deepseek = "" }
                     checking = true
                     Task {
                         var ok = true

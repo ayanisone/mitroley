@@ -767,6 +767,19 @@ final class Commands {
             store.undo(); store.undo()
             return CommandResult(json: ["was": [c.duration, c.offset, Double(c.activeTake)], "stretched": [stretched?.duration ?? -1, stretched?.offset ?? -1, Double(stretched?.activeTake ?? -1)],
                                         "after_remove": [back?.duration ?? -1, back?.offset ?? -1, Double(back?.activeTake ?? -1)], "restored_by_undo": now() == c])
+        case "debug_deepseek":
+            // Not listed as a tool: a sample conversation and a sample answer put through the DeepSeek conversion. Nothing is sent.
+            let history: [[String: Any]] = [
+                ["role": "user", "content": [["type": "text", "text": "Attached picture: a.png"], ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": "AAAA"]], ["type": "text", "text": "Fit the sound."]]],
+                ["role": "assistant", "content": [["type": "reasoning", "text": "plan"], ["type": "text", "text": "Reading."], ["type": "tool_use", "id": "c1", "name": "get_project", "input": ["full": true]]]],
+                ["role": "user", "content": [["type": "tool_result", "tool_use_id": "c1", "content": [["type": "text", "text": "{\"tracks\":2}"], ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": "BBBB"]]]]]],
+            ]
+            let sent = DeepSeek.converted(history, system: "SYSTEM")
+            let answer = DeepSeek.shaped(["choices": [["finish_reason": "tool_calls", "message": ["content": "", "reasoning_content": "think", "tool_calls": [["id": "x9", "type": "function", "function": ["name": "add_track", "arguments": "{\"name\":\"Foley\"}"]]]]]]])
+            let tools = DeepSeek.converted(tools: Commands.tools)
+            return CommandResult(json: ["sent": sent.map { m -> [String: Any] in var m = m; if m["role"] as? String == "system" { m["content"] = String((m["content"] as? String ?? "").prefix(40)) }; return m },
+                                        "answer": answer, "tools": tools.count, "first_tool": ((tools.first?["function"] as? [String: Any])?["name"] as? String) ?? "",
+                                        "first_tool_has_parameters": ((tools.first?["function"] as? [String: Any])?["parameters"] as? [String: Any]) != nil])
         case "debug_agents":
             // Not listed as a tool: which Claude conversations the open session has.
             return CommandResult(json: ["session": store.project.name, "agents": store.agents.map { "\($0.name) \($0.id.uuidString.prefix(8)) entries:\($0.entries.count) running:\($0.running)" }])

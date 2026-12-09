@@ -197,10 +197,19 @@ final class AgentState: Identifiable {
 
     func send(_ text: String, files: [URL] = [], store: Store) {
         guard !running else { return }
-        guard let key = Secrets.get(.anthropic) else {
-            entries.append(AgentEntry(kind: .error, text: "Add your Anthropic API key in Settings to let Claude work on the session."))
+        let deep = DeepSeek.chosen
+        guard let key = Secrets.get(deep ? .deepseek : .anthropic) else {
+            entries.append(AgentEntry(kind: .error, text: deep ? "Add your DeepSeek API key in Settings, or switch the assistant back to Claude there."
+                                                              : "Add your Anthropic API key in Settings to let Claude work on the session."))
             return
         }
+        // A conversation stays with the assistant it began with: the two keep their thinking in different forms, and
+        // neither accepts the other's.
+        if !messages.isEmpty, usesDeepSeek != deep {
+            entries.append(AgentEntry(kind: .error, text: "This conversation was with \(usesDeepSeek ? "DeepSeek" : "Claude"). Start a new one (the + or Clear) to talk to \(deep ? "DeepSeek" : "Claude")."))
+            return
+        }
+        usesDeepSeek = deep
         mend()
         entries.append(AgentEntry(kind: .user, text: text, mark: messages.count, files: files))
         let content = content(text, files: files, store: store)
@@ -215,6 +224,8 @@ final class AgentState: Identifiable {
     }
 
     @ObservationIgnored private var messages: [[String: Any]] = []
+    /// This conversation is with DeepSeek, not Claude.
+    @ObservationIgnored private var usesDeepSeek = false
     @ObservationIgnored private var turn = 0
 
     /// Makes the conversation valid again after a stop or a failure. Claude's API refuses a conversation in which
@@ -285,7 +296,7 @@ final class AgentState: Identifiable {
             let content = (response["content"] as? [[String: Any]]) ?? []
             let stop = response["stop_reason"] as? String ?? ""
             if stop == "refusal" {
-                entries.append(AgentEntry(kind: .error, text: "Claude declined this request."))
+                entries.append(AgentEntry(kind: .error, text: "\(usesDeepSeek ? "DeepSeek" : "Claude") declined this request."))
                 if step == 0 { messages.removeLast() }
                 return
             }
@@ -298,7 +309,7 @@ final class AgentState: Identifiable {
             }
             let calls = content.filter { $0["type"] as? String == "tool_use" }
             if stop != "tool_use" || calls.isEmpty {
-                if stop == "max_tokens" { entries.append(AgentEntry(kind: .error, text: "Claude ran out of room mid-answer. Ask it to continue.")) }
+                if stop == "max_tokens" { entries.append(AgentEntry(kind: .error, text: "\(usesDeepSeek ? "DeepSeek" : "Claude") ran out of room mid-answer. Ask it to continue.")) }
                 return
             }
             var results: [[String: Any]] = []
@@ -330,6 +341,7 @@ final class AgentState: Identifiable {
     }
 
     private func request(key: String) async throws -> [String: Any] {
+        if usesDeepSeek { return try await DeepSeek.step(key: key, system: Self.system, tools: Commands.tools, messages: messages) }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"
         req.timeoutInterval = 900
