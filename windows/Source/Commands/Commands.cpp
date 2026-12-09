@@ -1,4 +1,5 @@
 #include "Commands.h"
+#include "Services/DeepSeek.h"
 #include "Session.h"
 #include "Frames.h"
 #include "Services/Secrets.h"
@@ -157,7 +158,7 @@ void Commands::waitWhileBusy() {
 CommandResult Commands::call (const std::string& name, const Json& a) {
     // What waits on the network, a render or the picture runs here on the caller's thread; the rest on the interface thread.
     if (name == "check_keys") {
-        Json out = { { "elevenlabs_saved", Secrets::has (Secrets::Key::elevenLabs) }, { "anthropic_saved", Secrets::has (Secrets::Key::anthropic) } };
+        Json out = { { "elevenlabs_saved", Secrets::has (Secrets::Key::elevenLabs) }, { "anthropic_saved", Secrets::has (Secrets::Key::anthropic) }, { "deepseek_saved", Secrets::has (Secrets::Key::deepseek) } };
         if (auto k = Secrets::get (Secrets::Key::elevenLabs)) {
             auto v = ElevenLabs::verify (*k);
             out["elevenlabs_ok"] = v.first;
@@ -166,6 +167,28 @@ CommandResult Commands::call (const std::string& name, const Json& a) {
         if (auto k = Secrets::get (Secrets::Key::anthropic)) if (auto pr = Secrets::problem (*k)) out["anthropic_problem"] = *pr;
         if (flag (a, "open_settings") == true) onUi ([&] { store.showSettings = true; store.changed(); });
         return { out };
+    }
+    if (name == "debug_agents") {
+        // Not listed as a tool: which Claude conversations the open session has.
+        Json out;
+        onUi ([&] { out = { { "session", store.project.name }, { "agents", store.agentsReport ? store.agentsReport() : Json::array() } }; });
+        return { out };
+    }
+    if (name == "debug_deepseek") {
+        // Not listed as a tool: a sample conversation and a sample answer put through the DeepSeek conversion. Nothing is sent.
+        Json history = Json::parse (R"([
+            {"role":"user","content":[{"type":"text","text":"Attached picture: a.png"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}},{"type":"text","text":"Fit the sound."}]},
+            {"role":"assistant","content":[{"type":"reasoning","text":"plan"},{"type":"text","text":"Reading."},{"type":"tool_use","id":"c1","name":"get_project","input":{"full":true}}]},
+            {"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"{\"tracks\":2}"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"BBBB"}}]}]}
+        ])");
+        Json sent = DeepSeek::converted (history, "SYSTEM");
+        for (auto& m : sent) if (m.value ("role", "") == "system") m["content"] = m["content"].get<std::string>().substr (0, 40);
+        Json answer = DeepSeek::shaped (Json::parse (R"({"choices":[{"finish_reason":"tool_calls","message":{"content":"","reasoning_content":"think",
+            "tool_calls":[{"id":"x9","type":"function","function":{"name":"add_track","arguments":"{\"name\":\"Foley\"}"}}]}}]})"));
+        Json fns = DeepSeek::convertedTools (Commands::tools());
+        const Json first = fns.empty() ? Json::object() : fns[0]["function"];
+        return { { { "sent", sent }, { "answer", answer }, { "tools", fns.size() }, { "first_tool", first.value ("name", "") },
+                   { "first_tool_has_parameters", first.contains ("parameters") && first["parameters"].is_object() } } };
     }
     if (name == "import_video") return importVideo (a);
     if (name == "analyze_video") return analyze (a);

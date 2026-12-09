@@ -1,5 +1,6 @@
 #include "Agent.h"
 #include "Services/Secrets.h"
+#include "Services/DeepSeek.h"
 #include <regex>
 
 namespace mt {
@@ -278,11 +279,25 @@ Json AgentState::content (const std::string& text, const std::vector<Path>& file
 
 void AgentState::send (const std::string& text, std::vector<Path> files) {
     if (busy) return;
-    auto key = Secrets::get (Secrets::Key::anthropic);
-    if (! key) { add ({ newId(), AgentEntry::Kind::error, "Add your Anthropic API key in Settings to let Claude work on the session." }); return; }
+    const bool deep = deepseek;
+    auto key = Secrets::get (deep ? Secrets::Key::deepseek : Secrets::Key::anthropic);
+    if (! key) {
+        add ({ newId(), AgentEntry::Kind::error, deep ? "Add your DeepSeek API key in Settings, or switch the assistant back to Claude there."
+                                                      : "Add your Anthropic API key in Settings to let Claude work on the session." });
+        return;
+    }
     Json c;
     {
         std::lock_guard g (lock);
+        // A conversation stays with the assistant it began with: the two keep their thinking in different forms, and
+        // neither accepts the other's.
+        if (! messages.empty() && withDeepSeek != deep) {
+            const std::string was = withDeepSeek ? "DeepSeek" : "Claude", now = deep ? "DeepSeek" : "Claude";
+            list.push_back ({ newId(), AgentEntry::Kind::error, "This conversation was with " + was + ". Start a new one (the + or Clear) to talk to " + now + "." });
+            owner.changed();
+            return;
+        }
+        withDeepSeek = deep;
         messages = mend (messages);
         list.push_back ({ newId(), AgentEntry::Kind::user, text, (int) messages.size(), files });
     }
@@ -324,6 +339,14 @@ net::Request AgentState::request (const std::string& key) const {
 }
 
 Json AgentState::post (const std::string& key) {
+    if (withDeepSeek) {
+        auto cancel = std::make_shared<net::Cancel>();
+        Json history;
+        std::string named;
+        { std::lock_guard g (lock); inflight = cancel; history = messages; named = deepseekModel; }
+        struct Done { AgentState& a; ~Done() { std::lock_guard g (a.lock); a.inflight.reset(); } } done { *this };
+        return DeepSeek::step (key, named, system(), Commands::tools(), history, cancel);
+    }
     auto req = request (key);
     req.cancel = std::make_shared<net::Cancel>();
     { std::lock_guard g (lock); inflight = req.cancel; }
@@ -370,7 +393,7 @@ void AgentState::loop (Json c, std::string key, int mine) {
         Json content = response.contains ("content") && response["content"].is_array() ? response["content"] : Json::array();
         const std::string stop = response.value ("stop_reason", "");
         if (stop == "refusal") {
-            add ({ newId(), AgentEntry::Kind::error, "Claude declined this request." });
+            add ({ newId(), AgentEntry::Kind::error, who() + " declined this request." });
             if (step == 0) { std::lock_guard g (lock); if (! messages.empty()) messages.erase (messages.size() - 1); }
             return;
         }
@@ -381,7 +404,7 @@ void AgentState::loop (Json c, std::string key, int mine) {
         Json calls = Json::array();
         for (auto& b : content) if (b.value ("type", "") == "tool_use") calls.push_back (b);
         if (stop != "tool_use" || calls.empty()) {
-            if (stop == "max_tokens") add ({ newId(), AgentEntry::Kind::error, "Claude ran out of room mid-answer. Ask it to continue." });
+            if (stop == "max_tokens") add ({ newId(), AgentEntry::Kind::error, who() + " ran out of room mid-answer. Ask it to continue." });
             return;
         }
         Json results = Json::array();
@@ -411,7 +434,7 @@ void AgentState::loop (Json c, std::string key, int mine) {
         std::lock_guard g (lock);
         messages.push_back ({ { "role", "user" }, { "content", results } });
     }
-    add ({ newId(), AgentEntry::Kind::error, "Stopped after 90 steps. Ask Claude to continue if there is more to do." });
+    add ({ newId(), AgentEntry::Kind::error, "Stopped after 90 steps. Ask " + who() + " to continue if there is more to do." });
 }
 
 std::string AgentState::describe (const std::string& name, const Json& a) {
@@ -461,8 +484,78 @@ std::string AgentState::describe (const std::string& name, const Json& a) {
 
 // MARK: - Agents
 
-Agents::Agents (Store& s) : store (s), commands (s) { list.push_back (std::make_unique<AgentState> (*this, "Agent 1")); }
-Agents::~Agents() { onChange = nullptr; }
+Agents::Agents (Store& s) : store (s), commands (s) {
+    list.push_back (std::make_unique<AgentState> (*this, "Agent 1"));
+    store.onSwitchSession = [this] (const Path& from, const Path& to) { switchTo (from, to); };
+    store.onCarrySession = [this] (const Path& to) { carry (to); };
+    store.onCloseTab = [this] (const Path& tab) { drop (tab); };
+    store.agentsReport = [this] { return report(); };
+}
+
+Agents::~Agents() {
+    onChange = nullptr;
+    store.onSwitchSession = nullptr; store.onCarrySession = nullptr; store.onCloseTab = nullptr; store.agentsReport = nullptr;
+    // Stop every agent, those put away with their tabs too, before any is destroyed.
+    for (auto& a : list) a->stop();
+    for (auto& [k, kept] : byTab) for (auto& a : kept.list) a->stop();
+}
+
+std::string Agents::tabKey (const Path& p) {
+    if (p.empty()) return {};
+    std::error_code ec;
+    auto a = std::filesystem::absolute (p, ec);
+    if (ec) a = p;
+    auto s = lower (utf8 (a.lexically_normal()));
+    std::replace (s.begin(), s.end(), '/', '\\');
+    while (s.size() > 3 && s.back() == '\\') s.pop_back();
+    return s;
+}
+
+void Agents::switchTo (const Path& fromPath, const Path& toPath) {
+    const auto from = tabKey (fromPath), to = tabKey (toPath);
+    if (from == to) return;
+    std::string who;
+    for (auto& a : list) if (a->running()) { if (who.empty()) who = a->who(); a->stop(); }
+    if (! who.empty() && ! fromPath.empty())
+        store.say (who + " was stopped in " + utf8 (fromPath.stem()) + ": it only works in the session that is open.");
+    if (! carried.empty() && carried == to) {
+        // Renamed: the conversations showing are this session's own, under its new name.
+        carried.clear();
+        byTab.erase (to);
+        changed();
+        return;
+    }
+    carried.clear();
+    if (! from.empty()) byTab[from] = Kept { std::move (list), current };
+    list.clear();
+    if (auto it = byTab.find (to); it != byTab.end() && ! it->second.list.empty()) {
+        list = std::move (it->second.list);
+        current = it->second.current;
+        byTab.erase (it);
+    } else {
+        list.push_back (std::make_unique<AgentState> (*this, "Agent 1"));
+        current = 0;
+    }
+    current = clamp (current, 0, (int) list.size() - 1);
+    changed();
+}
+
+void Agents::carry (const Path& to) { carried = tabKey (to); }
+
+void Agents::drop (const Path& tab) {
+    auto it = byTab.find (tabKey (tab));
+    if (it == byTab.end()) return;
+    for (auto& a : it->second.list) a->stop();
+    // Their threads may still be finishing: they are let go of once stopped, as the panel's Close does.
+    byTab.erase (it);
+}
+
+Json Agents::report() const {
+    Json out = Json::array();
+    for (auto& a : list)
+        out.push_back (a->name + " " + a->id.substr (0, 8) + " entries:" + std::to_string (a->entries().size()) + " running:" + (a->running() ? "true" : "false"));
+    return out;
+}
 
 AgentState* Agents::add() {
     if ((int) list.size() >= most) return nullptr;

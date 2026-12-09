@@ -227,6 +227,21 @@ void clipPanel (InspectorView& v, Form& f, const Uuid& id) {
     auto* speed = f.add<FieldRow> ("Speed", val ([] (const Clip& c) { return fmt ("%.2f\xC3\x97", c.speed()); }));
     speed->slider (0.5, 2, true, [get] { auto* c = get(); return c ? c->speed() : 1.0; },
                    [live] (double x) { live ([x] (Clip& c) { if (std::abs (x - 1) < 0.02) c.rate.reset(); else c.rate = x; }); }, ender (s), 1, tint);
+    // Speed changes the pitch with the length, like tape. Stretch changes the length alone.
+    auto* stretch = f.add<MenuRow> (val ([] (const Clip& c) { return std::string (c.stretchSource() ? "Time Stretch (keeps pitch) \xC2\xB7 stretched" : "Time Stretch (keeps pitch)"); }), [&s, get, id] {
+        mixer::Menu m;
+        auto* c = get();
+        if (! c) return m;
+        const double d = c->duration;
+        for (int pc : { 50, 67, 75, 90, 95, 105, 110, 125, 150, 200 })
+            m.item (std::to_string (pc) + "% of its length", [&s, id, d, pc] { s.stretchClip (id, d * pc / 100.0); });
+        if (c->stretchSource()) {
+            m.separator();
+            m.item ("Remove Time Stretch", [&s, id] { s.removeStretch (id); });
+        }
+        return m;
+    });
+    Hints::attach (*stretch, "Makes the clip longer or shorter without changing its pitch. Or hold Alt and drag the clip's right edge.");
     double fadeMax = std::max (0.1, std::min (6.0, c0.duration));
     auto* fi = f.add<FieldRow> ("Fade in", val ([] (const Clip& c) { return shortTime (c.fadeIn); }));
     fi->slider (0, fadeMax, false, [get] { auto* c = get(); return c ? c->fadeIn : 0.0; }, [live] (double x) { live ([x] (Clip& c) { c.fadeIn = x; }); }, ender (s), 0.01, tint);

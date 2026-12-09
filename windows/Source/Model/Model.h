@@ -91,6 +91,9 @@ struct Take {
     Uuid id = newId();
     std::string file;
     double duration = 0;
+    /// For a time-stretched take: the file it was made from, and how many times longer the stretch made it.
+    std::optional<std::string> stretchOf;
+    std::optional<double> stretchBy;
     Json raw;
 };
 
@@ -136,6 +139,10 @@ struct Clip {
     double spareAfter() const;
     double spareBefore() const;
     void setStart (double s);
+    /// Time stretch (Stretch.swift): the take this clip's stretched take was made from, and how many times longer
+    /// the stretch made it. Empty when the take playing is not a stretched one.
+    struct StretchSource { int take; double factor; };
+    std::optional<StretchSource> stretchSource() const;
 };
 
 struct Crossfade {

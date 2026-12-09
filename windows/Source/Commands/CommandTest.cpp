@@ -9,6 +9,8 @@
 #include "Session.h"
 #include "Frames.h"
 #include "Services/Secrets.h"
+#include "Services/DeepSeek.h"
+#include "Services/Subtitles.h"
 #include "Engine/Exporter.h"
 #include "VoiceAgent.h"
 #include "Services/Dictation.h"
@@ -16,6 +18,8 @@
 #include "Services/Update.h"
 #include "Services/Http.h"
 #include "Base/Settings.h"
+#include "DSP/Stretch.h"
+#include "Media/Media.h"
 #include <cstdio>
 
 #ifdef _WIN32
@@ -596,6 +600,159 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
         answer = nullptr;
     }
 
+    // 16b. Each project tab has its own conversations (Store.swift agentsByTab); one still working is stopped on a switch
+    {
+        Agents agents (store);
+        const Path tabA = store.folder, tabB = work / "Tab B";
+        auto* first = &agents.active();
+        first->deepseek = true;   // no DeepSeek key yet: an entry, and nothing sent
+        Secrets::overrideKeys = { { "elevenlabs", fakeKey }, { "anthropic", fakeKey } };
+        first->send ("hello");
+        const bool askedForKey = first->entries().size() == 1 && first->entries()[0].text == "Add your DeepSeek API key in Settings, or switch the assistant back to Claude there.";
+        first->deepseek = false;
+        store.newSession (tabB);
+        const bool fresh = agents.list.size() == 1 && agents.active().entries().empty() && &agents.active() != first
+                           && agents.byTab.count (Agents::tabKey (tabA)) == 1;
+        auto report = c.call ("debug_agents", Json::object()).json;
+        const bool reportsB = report["session"] == "Tab B" && report["agents"].size() == 1 && report["agents"][0].get<std::string>().find ("entries:0 running:false") != std::string::npos;
+        store.open (tabA);
+        const bool back = &agents.active() == first && first->entries().size() == 1 && agents.byTab.count (Agents::tabKey (tabA)) == 0;
+        check ("agents: each tab keeps its own conversations, and debug_agents lists them", askedForKey && fresh && reportsB && back
+                   && Agents::tabKey (tabA) == Agents::tabKey (pathFrom (utf8 (tabA) + "\\")) && Agents::tabKey (tabA) == lower (Agents::tabKey (tabA)));
+
+        // A turn still waiting on Anthropic when the tab changes is stopped, and the person is told.
+        std::atomic<int> waiting { 0 };
+        answer = [&] (const net::Request& r) {
+            ++waiting;
+            for (int i = 0; i < 200 && ! (r.cancel && r.cancel->cancelled()); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (10));
+            return net::Response { 500, "{}", "" };
+        };
+        first->send ("Fit the sound");
+        for (int i = 0; i < 200 && waiting == 0; ++i) std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        const bool wasWorking = first->running();
+        store.open (tabB);
+        const bool stopped = ! first->running() && store.toast && store.toast->text == "Claude was stopped in " + utf8 (tabA.stem()) + ": it only works in the session that is open.";
+        for (int i = 0; i < 100 && waiting > 0 && first->running(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        answer = nullptr;
+        check ("agents: Claude is stopped when you switch away while it works", wasWorking && stopped, store.toast ? store.toast->text : "no message");
+
+        // Renamed: the same session under a new name keeps its conversations. Closed: they go.
+        auto* inB = &agents.active();
+        const Path tabC = work / "Tab C";
+        agents.carry (tabC);
+        agents.switchTo (tabB, tabC);
+        const bool carried = &agents.active() == inB && agents.byTab.count (Agents::tabKey (tabB)) == 0;
+        agents.switchTo (tabC, tabA);
+        const bool kept = &agents.active() == first && agents.byTab.count (Agents::tabKey (tabC)) == 1;
+        store.removeTab (tabC);
+        store.removeTab (tabB);
+        check ("agents: a renamed tab keeps its conversations, a closed one drops them", carried && kept && agents.byTab.count (Agents::tabKey (tabC)) == 0);
+        store.open (session);
+    }
+
+    // 16c. DeepSeek in place of Claude (DeepSeek.swift): the requests, the conversion both ways, a whole turn. Nothing is sent.
+    {
+        DeepSeek::retryWait = 0;
+        auto models = DeepSeek::request ("/models", fakeKey, std::nullopt);
+        auto chat = DeepSeek::request ("/chat/completions", fakeKey, Json { { "model", "m" } });
+        check ("deepseek: requests", models.method == "GET" && models.url == "https://api.deepseek.com/models" && models.body.empty()
+                   && chat.method == "POST" && chat.url == "https://api.deepseek.com/chat/completions" && chat.header ("Authorization") == std::string ("Bearer ") + fakeKey
+                   && chat.header ("Content-Type") == "application/json");
+        auto d = c.call ("debug_deepseek", Json::object()).json;
+        const std::string blind = "[A picture was attached here. This model cannot see pictures, so it is not shown.]";
+        auto& sentD = d["sent"];
+        check ("deepseek: the conversation in OpenAI's shape", sentD.size() == 4 && sentD[0]["role"] == "system" && sentD[0]["content"] == std::string ("SYSTEM\n\nYou cannot see pictures. Where f")
+                   && sentD[1]["role"] == "user" && sentD[1]["content"] == "Attached picture: a.png\n" + blind + "\nFit the sound."
+                   && sentD[2]["role"] == "assistant" && sentD[2]["content"] == "Reading." && sentD[2]["reasoning_content"] == "plan"
+                   && sentD[2]["tool_calls"][0]["id"] == "c1" && sentD[2]["tool_calls"][0]["type"] == "function"
+                   && sentD[2]["tool_calls"][0]["function"]["name"] == "get_project" && sentD[2]["tool_calls"][0]["function"]["arguments"] == "{\"full\":true}"
+                   && sentD[3]["role"] == "tool" && sentD[3]["tool_call_id"] == "c1" && sentD[3]["content"] == "{\"tracks\":2}\n" + blind,
+               sentD.dump());
+        check ("deepseek: its answer in Claude's shape, and the commands as functions",
+               d["answer"]["stop_reason"] == "tool_use" && d["answer"]["content"].size() == 2 && d["answer"]["content"][0] == Json { { "type", "reasoning" }, { "text", "think" } }
+                   && d["answer"]["content"][1]["type"] == "tool_use" && d["answer"]["content"][1]["id"] == "x9" && d["answer"]["content"][1]["name"] == "add_track"
+                   && d["answer"]["content"][1]["input"] == Json { { "name", "Foley" } }
+                   && d["tools"] == Commands::tools().size() && d["first_tool"] == Commands::tools()[0]["name"] && d["first_tool_has_parameters"] == true
+                   && DeepSeek::shaped (Json::parse (R"({"choices":[{"finish_reason":"length","message":{"content":"Part"}}]})"))["stop_reason"] == "max_tokens"
+                   && DeepSeek::shaped (Json::parse (R"({"choices":[{"finish_reason":"stop","message":{"content":"Hi"}}]})")) == Json::parse (R"({"content":[{"type":"text","text":"Hi"}],"stop_reason":"end_turn"})")
+                   && DeepSeek::shaped (Json::parse (R"({"choices":[{"finish_reason":"content_filter","message":{}}]})"))["stop_reason"] == "refusal",
+               d["answer"].dump());
+
+        // A whole turn: the model comes from DeepSeek's own list, a command runs, its result and the reasoning go back.
+        Secrets::overrideKeys = { { "elevenlabs", fakeKey }, { "deepseek", fakeKey } };
+        int listed = 0, steps = 0, toAnthropic = 0;
+        bool secondOk = false;
+        answer = [&] (const net::Request& r) {
+            if (r.url.find ("anthropic.com") != std::string::npos) ++toAnthropic;
+            if (r.url == "https://api.deepseek.com/models") { ++listed; return net::Response { 200, R"({"object":"list","data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]})", "" }; }
+            if (r.url != "https://api.deepseek.com/chat/completions") return net::Response { 500, "{}", "" };
+            auto b = Json::parse (r.body);
+            if (++steps == 1)
+                return net::Response { 200, R"({"choices":[{"finish_reason":"tool_calls","message":{"content":"Looking.","reasoning_content":"why",
+                    "tool_calls":[{"id":"t1","type":"function","function":{"name":"get_project","arguments":"{}"}}]}}]})", "" };
+            auto& m = b["messages"];
+            secondOk = b["model"] == "deepseek-chat" && b["tools"].size() == Commands::tools().size() && m[0]["role"] == "system"
+                       && m.back()["role"] == "tool" && m.back()["tool_call_id"] == "t1" && m[m.size() - 2]["reasoning_content"] == "why";
+            return net::Response { 200, R"({"choices":[{"finish_reason":"stop","message":{"content":"Done."}}]})", "" };
+        };
+        Agents agents (store);
+        auto& a = agents.active();
+        a.deepseek = true;
+        a.send ("Fit the sound");
+        for (int i = 0; i < 400 && a.running(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (25));
+        auto e = a.entries();
+        check ("deepseek: a turn with a command, never touching Anthropic", e.size() == 4 && e[1].text == "Looking." && e[2].text == "Reading the session" && e[3].text == "Done."
+                   && listed == 1 && steps == 2 && secondOk && toAnthropic == 0 && a.usesDeepSeek());
+        a.deepseek = false;
+        Secrets::overrideKeys = { { "elevenlabs", fakeKey }, { "anthropic", fakeKey }, { "deepseek", fakeKey } };
+        a.send ("Now with Claude");
+        auto e2 = a.entries();
+        check ("deepseek: a conversation stays with the assistant it began with", ! a.running() && e2.size() == 5
+                   && e2[4].text == "This conversation was with DeepSeek. Start a new one (the + or Clear) to talk to Claude.");
+
+        // Errors in the Mac's words, and asking again when busy.
+        int tries = 0;
+        answer = [&] (const net::Request&) { ++tries; return tries < 3 ? net::Response { 429, "{}", "" } : net::Response { 200, R"({"choices":[{"message":{"content":"ok"}}]})", "" }; };
+        auto ok = DeepSeek::step (fakeKey, "deepseek-chat", "S", Json::array(), Json::array());
+        std::string refused, broke;
+        answer = [&] (const net::Request&) { return net::Response { 401, "{}", "" }; };
+        try { DeepSeek::step (fakeKey, "deepseek-chat", "S", Json::array(), Json::array()); } catch (const std::exception& x) { refused = x.what(); }
+        answer = [&] (const net::Request&) { return net::Response { 402, R"({"error":{"message":"Insufficient Balance"}})", "" }; };
+        try { DeepSeek::models (fakeKey); } catch (const std::exception& x) { broke = x.what(); }
+        check ("deepseek: busy is asked again, a refused key and an empty balance are explained", tries == 3 && ok["content"][0]["text"] == "ok"
+                   && refused == "DeepSeek did not accept the API key. Check it in Settings." && broke == "The DeepSeek account has run out of balance.");
+
+        // Subtitles: DeepSeek translates when it is the only key (or chosen).
+        Secrets::overrideKeys = { { "elevenlabs", fakeKey }, { "deepseek", fakeKey } };
+        std::string prompt;
+        answer = [&] (const net::Request& r) {
+            prompt = Json::parse (r.body)["messages"][0]["content"].get<std::string>();
+            return net::Response { 200, R"({"choices":[{"message":{"content":"Here: [{\"roman\":\"namaste\",\"english\":\"hello\"}]"}}]})", "" };
+        };
+        auto subs = Subtitles::claude ({ "\xe0\xa4\xa8\xe0\xa4\xae\xe0\xa4\xb8\xe0\xa5\x8d\xe0\xa4\xa4\xe0\xa5\x87" }, std::string ("hi"), false, "deepseek-chat");
+        check ("deepseek: subtitles romanised and translated", subs.size() == 1 && subs[0].roman == "namaste" && subs[0].english == "hello"
+                   && prompt.find ("\"roman\"") != std::string::npos);
+        answer = nullptr;
+        Secrets::overrideKeys = { { "elevenlabs", fakeKey }, { "anthropic", fakeKey } };
+        DeepSeek::retryWait = 1;
+    }
+
+    // 16d. Dictation keeps what was said across pauses (Dictation.swift lead and heard)
+    {
+        Dictation::Transcript t { Dictation::lead ("make it"), {} };
+        auto one = t.hear ("louder");
+        t.settle();
+        auto two = t.hear ("and darker");
+        t.settle (std::string ("and darker please"));
+        auto three = t.hear ("this is a much longer stretch of words");
+        auto four = t.hear ("then");   // the recogniser began again from a new word: the long stretch is kept
+        check ("dictation: what was said stays through pauses", one == "make it louder" && two == "make it louder and darker"
+                   && three == "make it louder and darker please this is a much longer stretch of words"
+                   && four == "make it louder and darker please this is a much longer stretch of words then"
+                   && Dictation::joined ("a\n", "b") == "a\nb" && Dictation::joined ("a", "") == "a" && Dictation::joined ("", "b") == "b",
+               four);
+    }
+
     // 17. Keys: DPAPI round trip in a scratch file
     {
         Secrets::useOverride = false;
@@ -771,6 +928,57 @@ int run (const std::string& sessionArg, const std::string& testdataArg) {
                res.error + ", " + std::to_string (took) + " s");
     }
 #endif
+
+    // Time stretch (keeps pitch): FFmpeg's atempo renders a file at 1.5 times its length; a clip stretched, then the
+    // stretch removed, comes back as it was, and two undos put everything back (debug_stretch, debug_unstretch).
+    {
+        check ("time stretch chains atempo stages within 0.5..2", TimeStretch::chain (1 / 5.0) == "atempo=0.5,atempo=0.5,atempo=0.8"
+                   && TimeStretch::chain (1 / 0.2) == "atempo=2,atempo=2,atempo=1.25" && TimeStretch::chain (1 / 1.5) == "atempo=0.666666667", TimeStretch::chain (1 / 5.0));
+        const Path in = testdata / "click.wav", out = work / "stretched.wav";
+        double made = -1, was = Media::duration (in);
+        std::string why;
+        try { made = TimeStretch::render (in, 1.5, out); } catch (const std::exception& e) { why = e.what(); }
+        auto back = Media::decodeAudio (out);
+        double read = back ? back->duration() : -1;
+        check ("time stretch renders a file at 1.5 times its length", was > 0 && std::abs (made - was * 1.5) < 0.01 && std::abs (read - made) < 0.005,
+               why.empty() ? fmt ("%.4f s became %.4f s (reads %.4f s)", was, made, read) : why);
+
+        std::optional<Clip> c0;
+        for (auto& t : store.project.tracks)
+            for (auto& c : t.clips)
+                if (! c0 && c.duration > 0.4 && ! c.loop && c.take() && c.take()->duration >= c.offset + c.duration * c.speed() - 1e-6 && std::filesystem::exists (store.urlFor (*c.take()))) c0 = c;
+        if (! c0) check ("time stretch: the test session has a clip with sound", false);
+        else {
+            const Clip o = *c0;
+            auto same = [] (const Clip& a, const Clip& b) {
+                return std::abs (a.duration - b.duration) < 1e-9 && std::abs (a.offset - b.offset) < 1e-9 && a.activeTake == b.activeTake
+                    && a.takes.size() == b.takes.size() && a.rate == b.rate && std::abs (a.fadeIn - b.fadeIn) < 1e-9 && std::abs (a.fadeOut - b.fadeOut) < 1e-9;
+            };
+            store.stretchClip (o.id, o.duration * 1.5);
+            auto st = store.layoutClip (o.id);
+            auto src = st ? st->stretchSource() : std::nullopt;
+            const Take* tk = st ? st->take() : nullptr;
+            check ("stretchClip adds a stretched take 1.5 times as long", st && src && src->take == o.activeTake && std::abs (src->factor - 1.5 / o.speed()) < 1e-6
+                       && std::abs (st->duration - o.duration * 1.5) < 0.01 && st->activeTake == (int) o.takes.size() && ! st->rate && store.busy.empty()
+                       && tk && std::filesystem::exists (store.urlFor (*tk)) && tk->stretchOf == o.take()->file,
+                   st ? fmt ("%.3f s, take %d", st->duration, st->activeTake) : "no clip");
+            // The stretch is kept in project.json.
+            store.save();
+            Store again;
+            bool kept = false;
+            if (again.open (store.folder))
+                if (auto k = again.layoutClip (o.id); k && k->take() && k->take()->stretchBy && std::abs (*k->take()->stretchBy - src.value_or (Clip::StretchSource { 0, 0 }).factor) < 1e-9)
+                    kept = k->stretchSource().has_value();
+            check ("a stretched take's source and factor are saved in project.json", kept);
+            store.removeStretch (o.id);
+            auto rm = store.layoutClip (o.id);
+            check ("Remove Time Stretch puts the clip back to its own sound and length", rm && rm->activeTake == o.activeTake && std::abs (rm->duration - o.duration) < 0.01
+                       && std::abs (rm->offset - o.offset) < 0.01 && ! rm->stretchSource(), rm ? fmt ("%.3f s, take %d", rm->duration, rm->activeTake) : "no clip");
+            store.undo(); store.undo();
+            auto un = store.layoutClip (o.id);
+            check ("two undos after stretch and remove restore the clip", un && same (*un, o));
+        }
+    }
 
     net::intercept = nullptr;
     Secrets::useOverride = false;

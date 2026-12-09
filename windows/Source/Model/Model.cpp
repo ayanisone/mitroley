@@ -239,6 +239,24 @@ void Clip::setStart (double s) {
     if (loop) if (auto* t = take(); t && t->duration > 0) { off = std::fmod (off, t->duration); if (off < 0) off += t->duration; }
     offset = std::max (0.0, off);
 }
+std::optional<Clip::StretchSource> Clip::stretchSource() const {
+    auto stretched = [] (const Take& t) { return t.file.find ("/stretch-") != std::string::npos || t.file.find ("\\stretch-") != std::string::npos; };
+    if (activeTake < 0 || activeTake >= (int) takes.size() || ! stretched (takes[(size_t) activeTake])) return {};
+    const Take& t = takes[(size_t) activeTake];
+    // Recorded with the stretch when it was made.
+    if (t.stretchOf && t.stretchBy && *t.stretchBy > 0)
+        for (size_t i = 0; i < takes.size(); ++i)
+            if (takes[i].file == *t.stretchOf) return StretchSource { (int) i, *t.stretchBy };
+    // A stretch made before that was recorded: with one other take there is no doubt, otherwise the nearest earlier one.
+    std::vector<int> others;
+    for (int i = 0; i < (int) takes.size(); ++i)
+        if (i != activeTake && ! stretched (takes[(size_t) i]) && takes[(size_t) i].duration > 0) others.push_back (i);
+    std::optional<int> pick;
+    if (others.size() == 1) pick = others.front();
+    else for (int i : others) if (i < activeTake) pick = i;
+    if (! pick || t.duration <= 0) return {};
+    return StretchSource { *pick, t.duration / takes[(size_t) *pick].duration };
+}
 
 double Crossfade::latestEnd() const { return std::min (a.end() + a.spareAfter(), b.end() - 0.01); }
 double Crossfade::earliestStart() const { return std::max ({ 0.0, a.start + 0.01, b.start - b.spareBefore() }); }

@@ -743,7 +743,7 @@ void Lanes::mouseDown (const visage::MouseEvent& e) {
                 case Tool::pointer:
                     if (auto f = fadeHandleAt (*origin, sh.pps, w, x, y)) mode = *f ? Mode::fadeIn : Mode::fadeOut;
                     else if (x < 7) mode = Mode::left;
-                    else if (x > w - 7) mode = Mode::right;
+                    else if (x > w - 7) { mode = Mode::right; stretching = e.isAltDown() && origin->take(); }
                     else mode = Mode::move;
                     break;
                 case Tool::gain: mode = Mode::gain; break;
@@ -929,8 +929,16 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
         }
         case Mode::right: {
             double en = snapper.snap (s, sh.pps, o.end() + dt, 0, free);
-            double longest = o.loop ? std::numeric_limits<double>::infinity() : source - o.offset;
-            c.duration = std::min (longest, std::max (0.05, en - o.start));
+            if (stretching) {
+                // Alt held: the same sound over a new length. While dragging it is shown by changing the speed; on
+                // release it is made again at its own pitch.
+                double d = std::min (o.duration * 10, std::max (o.duration / 10, std::max (0.05, en - o.start)));
+                c.rate = o.speed() * o.duration / d;
+                c.duration = d;
+            } else {
+                double longest = o.loop ? std::numeric_limits<double>::infinity() : source - o.offset;
+                c.duration = std::min (longest, std::max (0.05, en - o.start));
+            }
             break;
         }
         case Mode::fadeIn: {
@@ -951,11 +959,13 @@ void Lanes::mouseDrag (const visage::MouseEvent& e) {
     std::optional<Uuid> over;
     if (mode == Mode::move) over = trackUnder (e.position.y).value_or (gTrack);
     sh.dropTrack = over;
+    const bool stretch = mode == Mode::right && stretching;
     s.live ([=] (Project& p) {
         if (auto l = p.locateClip (id)) {
             auto& k = p.tracks[(size_t) l->first].clips[(size_t) l->second];
             k.start = c.start; k.duration = c.duration; k.offset = c.offset; k.fadeIn = c.fadeIn; k.fadeOut = c.fadeOut;
             k.fadeInShape = c.fadeInShape; k.fadeOutShape = c.fadeOutShape;
+            if (stretch) k.rate = c.rate;
         }
     });
 }
@@ -1012,9 +1022,15 @@ void Lanes::mouseUp (const visage::MouseEvent& e) {
                 auto id = gClip;
                 s.live ([id] (Project& p) { crossfadeOverlaps (id, p); });
             }
+            // Alt-dragged the right edge: the sound is made again at the new length. The stretch ends the gesture, so
+            // one undo puts back the clip as it was before the drag.
+            if (moved && stretching && m == Mode::right && origin) {
+                if (auto now = s.layoutClip (gClip)) { s.stretchClip (gClip, now->duration, origin, false); stretching = false; break; }
+            }
             if (moved) s.commit();
             break;
     }
+    stretching = false;
     sh.dropTrack.reset();
     origin.reset(); xOrigin.reset(); kOrigin.reset();
     cut.reset();
@@ -1052,6 +1068,7 @@ void Lanes::clipMenu (const Uuid& id, const Uuid& trackId, visage::Point at) {
     }
     m.sub ("Fade In", fin);
     m.sub ("Fade Out", fout);
+    if (clip.stretchSource()) m.item ("Remove Time Stretch", [&s, id] { s.removeStretch (id); });
     m.item ("Remove Fades", [&s, id] { editClip (s, id, [] (Clip& c) { c.fadeIn = 0; c.fadeOut = 0; }); });
     Menu to;
     int others = 0;

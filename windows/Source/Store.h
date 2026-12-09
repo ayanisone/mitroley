@@ -83,6 +83,14 @@ public:
     /// A tab's session moved (rename): it keeps its place in the row under the new folder.
     void replaceTab (const Path& from, const Path& to);
     void removeTab (const Path& tab);
+    /// Each tab's own Claude conversations (Store.swift agentsByTab), kept by the agents (Commands/Agent.h), which set
+    /// these: told just before the open session changes from one folder to another (open, new session), when a
+    /// session moves under a new name (it keeps its conversations), and when a tab is closed (they go).
+    std::function<void (const Path& from, const Path& to)> onSwitchSession;
+    std::function<void (const Path& to)> onCarrySession;
+    std::function<void (const Path& tab)> onCloseTab;
+    /// debug_agents: which conversations the open session has (set by the agents).
+    std::function<Json()> agentsReport;
 
     // Undo
     bool canUndo() const { return ! undoStack.empty(); }
@@ -106,6 +114,18 @@ public:
     void capturePluginStates();
     void newSession (const Path& sessionFolder);
     Path urlFor (const Take&) const;
+
+    // Time stretch (Stretch.swift; Source/DSP/Stretch.cpp)
+    /// The clip as it is now.
+    std::optional<Clip> layoutClip (const Uuid&) const;
+    /// Stretches a clip so that what it plays now lasts `length` seconds, at the same pitch, as a new take made on a
+    /// worker thread. `before` is the clip as it was before a drag changed it (empty: as it is now). One undo puts
+    /// everything back.
+    void stretchClip (const Uuid&, double length, std::optional<Clip> before = std::nullopt, bool undoable = true);
+    /// Puts a stretched clip back to the sound and length it had before. The stretched take stays in the list.
+    void removeStretch (const Uuid&);
+    /// Runs a function on the interface thread (set by the app). Unset: stretchClip renders on the calling thread.
+    static inline std::function<void (std::function<void()>)> postToUi;
 
     // Playback (forwarded to the engine)
     Engine& engine() { return *engineImpl; }

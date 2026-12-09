@@ -94,6 +94,8 @@ public:
     Picker (std::vector<Option> options, std::function<std::string()> get, std::function<void (const std::string&)> set);
     void draw (visage::Canvas&) override;
     void refresh();
+    /// A new list to choose from (one that arrives later, as DeepSeek's models do).
+    void setOptions (std::vector<Option> o) { options = std::move (o); refresh(); }
 private:
     std::vector<Option> options;
     std::function<std::string()> get;

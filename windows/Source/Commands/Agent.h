@@ -53,6 +53,13 @@ public:
 
     /// Settings read on the interface thread when a turn starts.
     std::string effort = "high", defaultModel = "claude-opus-5-5";
+    /// DeepSeek answers in place of Claude ("assistantBackend" in Settings), with this model (empty: the first it lists).
+    bool deepseek = false;
+    std::string deepseekModel;
+    /// This conversation is with DeepSeek, not Claude. A conversation stays with the assistant it began with.
+    bool usesDeepSeek() const { return withDeepSeek; }
+    /// "DeepSeek" or "Claude", for this conversation.
+    std::string who() const { return withDeepSeek ? "DeepSeek" : "Claude"; }
 
     // For the offline checks.
     Json& conversation() { return messages; }
@@ -67,6 +74,7 @@ private:
     std::vector<AgentEntry> list;
     Json messages = Json::array();
     std::atomic<bool> busy { false };
+    std::atomic<bool> withDeepSeek { false };
     std::atomic<int> turn { 0 };
     std::shared_ptr<net::Cancel> inflight;   // the request being sent, for Stop (under lock)
     std::thread worker;
@@ -89,9 +97,29 @@ public:
     void remove (int index);
     bool anyRunning() const;
 
+    /// Each open session's own conversations, kept while another tab is showing (Store.swift agentsByTab), keyed by
+    /// tabKey of the session folder. One panel shared by every tab meant a conversation begun in one session carried on,
+    /// and made its changes, in whichever was open.
+    struct Kept { std::vector<std::unique_ptr<AgentState>> list; int current = 0; };
+    std::map<std::string, Kept> byTab;
+    /// A session folder, normalised: absolute, lexically tidied, lower case, no trailing separator.
+    static std::string tabKey (const Path&);
+    /// Puts this session's conversations away and brings out the ones that belong to `to`. Any agent still working is
+    /// stopped first, with a message: its commands act on the session that is open, so it must not carry on into another.
+    void switchTo (const Path& from, const Path& to);
+    /// The same session under a new name keeps its conversations.
+    void carry (const Path& to);
+    /// A closed tab's conversations go.
+    void drop (const Path& tab);
+    /// debug_agents: "name id entries:n running:b" for each agent of the open session.
+    Json report() const;
+
     /// Called (on any thread) whenever an agent's entries change. The panel redraws on the interface thread.
     std::function<void()> onChange;
     void changed() { if (onChange) onChange(); }
+
+private:
+    std::string carried;   // tabKey of a session renamed to, whose conversations are the ones showing now
 };
 
 } // namespace mt

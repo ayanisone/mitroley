@@ -134,6 +134,7 @@ bool Store::open (const Path& f) {
     auto p = loadProject (f, &err);
     if (! p) { say (err, true); return false; }
     engineImpl->stop();
+    if (onSwitchSession) onSwitchSession (folder, f);
     project = *p;
     folder = f;
     undoStack.clear(); redoStack.clear(); gestureStart.reset();
@@ -209,11 +210,13 @@ void Store::addCurrentTab() {
 void Store::replaceTab (const Path& from, const Path& to) {
     for (auto& t : tabs) if (samePlace (t, from)) t = to;
     keepTabs (*prefs, tabs);
+    if (onCarrySession) onCarrySession (to);
 }
 
 void Store::removeTab (const Path& tab) {
     std::erase_if (tabs, [&] (const Path& t) { return samePlace (t, tab); });
     keepTabs (*prefs, tabs);
+    if (onCloseTab) onCloseTab (tab);
 }
 
 void Store::capturePluginStates() {
@@ -241,6 +244,7 @@ void Store::newSession (const Path& f) {
     project = Project::starter();
     if (auto fm = mixFormatFrom (prefs->string ("defaultMixFormat"))) project.mixFormat = *fm;
     project.name = utf8 (f.stem());
+    if (onSwitchSession) onSwitchSession (folder, f);
     folder = f;
     undoStack.clear(); redoStack.clear(); gestureStart.reset();
     selection = {};

@@ -154,6 +154,8 @@ private:
     AutoParam gParam = AutoParam::volume;
     std::optional<double> cut;
     bool moved = false, menuDown = false;
+    /// Alt was held when the right edge was grabbed: the drag stretches the sound (keeping its pitch), it does not trim it.
+    bool stretching = false;
     visage::Point down;
     float laneTop = 0;
     Snapper snapper;

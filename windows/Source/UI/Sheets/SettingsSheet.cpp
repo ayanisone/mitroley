@@ -1,5 +1,7 @@
 #include "SettingsSheet.h"
 #include "Services/Secrets.h"
+#include "Services/DeepSeek.h"
+#include <thread>
 #include "UI/Look/ThemePicker.h"
 
 namespace mt {
@@ -58,6 +60,8 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     }
     claudeModel = picker ({ { "claude-opus-5-5", "Claude Opus 5.5" }, { "claude-fable-5-2", "Claude Fable 5.2" }, { "claude-sonnet-5-5", "Claude Sonnet 5.5" } },
                           "claudeModel", "claude-opus-5-5");
+    assistant = picker ({ { "claude", "Claude" }, { "deepseek", "DeepSeek" } }, "assistantBackend", "claude");
+    deepseekModel = picker ({ { "", "The first one DeepSeek offers" } }, "deepseekModel", "");
     subtitleBy = picker ({ { "claude", "Claude Sonnet" }, { "sarvam", "Sarvam" } }, "subtitleBy", "claude");
     makeSwitch (startupSound, s, "startupSound", "Play a sound when momolay opens", true);
     makeSwitch (pointer, s, "backdropPointer", "The picture reacts to the pointer (experimental)", true);
@@ -126,6 +130,16 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     text ([this] { return anthropicProblem ? *anthropicProblem : Secrets::hint (Secrets::Key::anthropic).value_or (""); },
           [this] { return vc (anthropicProblem ? Theme::danger() : Theme::secondary()); });
     labelled ("Model", *claudeModel, PillButton::kHeight, 170);
+    section ("DeepSeek");
+    labelled ("Assistant", *assistant, PillButton::kHeight, 150);
+    deepseek.setPlaceholder (Secrets::has (Secrets::Key::deepseek) ? "Paste a new key to replace the saved one" : "DeepSeek API key (optional)");
+    control (deepseek, 28);
+    text ([this] { return deepseekProblem ? *deepseekProblem : Secrets::hint (Secrets::Key::deepseek).value_or (""); },
+          [this] { return vc (deepseekProblem ? Theme::danger() : Theme::secondary()); });
+    labelled ("Model", *deepseekModel, PillButton::kHeight, 220);
+    text ("Use DeepSeek in place of Claude, for example when Claude credits run out. It runs the same commands on the session. It cannot see "
+          "pictures, so it works from the session, the scenes, the storyboard and transcripts, not from frames of the film. The model list "
+          "comes from DeepSeek once the key is saved; the first one it offers is used until you choose.");
     section ("Sarvam");
     sarvam.setPlaceholder (Secrets::has (Secrets::Key::sarvam) ? "Paste a new key to replace the saved one" : "Sarvam API key (optional)");
     control (sarvam, 28);
@@ -135,18 +149,40 @@ SettingsSheet::SettingsSheet (Store& s) : Sheet (s, kWidth) {
     text ("Sarvam is made for Indian languages. It turns subtitle lines into Latin letters and into English. The listening itself is still done by "
           "ElevenLabs, which gives the time of every word; Sarvam's own listening only takes clips under 30 seconds.");
     text ("Keys are stored on this computer in a file only your Windows account can open, and are sent only to the service they belong to. "
-          "When Claude works on a session, frames of the video and the storyboard are sent to Anthropic.");
+          "When Claude works on a session, frames of the video and the storyboard are sent to Anthropic. With DeepSeek as the assistant, the session's "
+          "details and the storyboard are sent to DeepSeek, and no pictures.");
     text ([this] { return saved; }, [] { return vc (Colour::hex (0x4dd980)); });
     control (buttons, PillButton::kHeight);
     eleven.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
     anthropic.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
     sarvam.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
     sarvam.editor.onEnterKey() = [this] { save(); };
+    deepseek.editor.onEscapeKey() = [this] { if (dismiss) dismiss(); };
+    deepseek.editor.onEnterKey() = [this] { save(); };
     eleven.editor.onEnterKey() = [this] { save(); };
     anthropic.editor.onEnterKey() = [this] { save(); };
 }
 
-SettingsSheet::~SettingsSheet() = default;
+SettingsSheet::~SettingsSheet() { *alive = false; }
+
+void SettingsSheet::listDeepSeekModels() {
+    auto key = Secrets::get (Secrets::Key::deepseek);
+    if (! key) return;
+    auto life = alive;
+    std::thread ([this, life, k = *key] {
+        std::vector<std::string> list;
+        try { list = DeepSeek::models (k); } catch (...) {}
+        visage::runOnEventThread ([this, life, list] {
+            if (! *life) return;
+            std::vector<Picker::Option> o { { "", "The first one DeepSeek offers" } };
+            for (auto& m : list) o.push_back ({ m, m });
+            // A model named before that this key does not list stays choosable.
+            const auto now = store.settings().string ("deepseekModel");
+            if (! now.empty() && std::find (list.begin(), list.end(), now) == list.end()) o.push_back ({ now, now });
+            deepseekModel->setOptions (std::move (o));
+        });
+    }).detach();
+}
 
 void SettingsSheet::resized() {
     // The theme picker decides its own height at this width.
@@ -155,6 +191,7 @@ void SettingsSheet::resized() {
 }
 
 void SettingsSheet::opened() {
+    listDeepSeekModels();
     for (auto& r : rows) if (r.frame == themes.get()) r.height = themes->idealHeight (sheetWidth - 2 * pad);
     relayout();
 }
@@ -162,7 +199,8 @@ void SettingsSheet::opened() {
 void SettingsSheet::save() {
     // Keys are checked for their shape before they are stored, so a bad paste is caught here and not at the first request.
     // (The Mac also asks ElevenLabs whether the key works; that call is left out here.)
-    const auto e = trim (eleven.text()), a = trim (anthropic.text()), sv = trim (sarvam.text());
+    const auto e = trim (eleven.text()), a = trim (anthropic.text()), sv = trim (sarvam.text()), ds = trim (deepseek.text());
+    deepseekProblem = ds.empty() ? std::nullopt : Secrets::problem (ds);
     elevenProblem = e.empty() ? std::nullopt : Secrets::problem (e);
     anthropicProblem = a.empty() ? std::nullopt : Secrets::problem (a);
     sarvamProblem = sv.empty() ? std::nullopt : Secrets::problem (sv);
@@ -179,8 +217,12 @@ void SettingsSheet::save() {
         if (Secrets::set (Secrets::Key::sarvam, sv)) { sarvam.setText (""); saved = "Key saved."; }
         else sarvamProblem = "The key could not be stored.";
     }
+    if (! deepseekProblem && ! ds.empty()) {
+        if (Secrets::set (Secrets::Key::deepseek, ds)) { deepseek.setText (""); saved = "Key saved."; listDeepSeekModels(); }
+        else deepseekProblem = "The key could not be stored.";
+    }
     store.settings().save();
-    if (! elevenProblem && ! anthropicProblem && ! sarvamProblem && e.empty() && a.empty() && sv.empty()) { if (dismiss) dismiss(); return; }
+    if (! elevenProblem && ! anthropicProblem && ! sarvamProblem && ! deepseekProblem && e.empty() && a.empty() && sv.empty() && ds.empty()) { if (dismiss) dismiss(); return; }
     relayout();
 }
 
