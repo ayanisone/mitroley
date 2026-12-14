@@ -108,9 +108,11 @@ struct MainView: View {
         // No separate title-bar material: the picture side and the panel side each keep their own colour to the top.
         .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
+            // On the left, by the session's name: who is in the session belongs with the session, and the buttons on the
+            // right exactly fill the width of the panel under them.
+            ToolbarItem(placement: .navigation) { LiveButton() }
             ToolbarItem(placement: .principal) { SessionTabs() }
             ToolbarItemGroup(placement: .primaryAction) {
-                LiveButton()
                 RoomButton()
                 Button { store.toggleDock("mixer") } label: { Image(systemName: "slider.vertical.3") }
                     .hint("Mixer under the timeline: faders, buses, routing and sidechain (⌥⌘M)")
