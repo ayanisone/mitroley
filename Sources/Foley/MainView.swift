@@ -110,6 +110,7 @@ struct MainView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { SessionTabs() }
             ToolbarItemGroup(placement: .primaryAction) {
+                LiveButton()
                 RoomButton()
                 Button { store.toggleDock("mixer") } label: { Image(systemName: "slider.vertical.3") }
                     .hint("Mixer under the timeline: faders, buses, routing and sidechain (⌥⌘M)")

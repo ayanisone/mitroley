@@ -11,7 +11,8 @@ final class ControlServer {
     private let token: String
     private(set) var port: UInt16 = 0
 
-    static var infoURL: URL { AppPaths.support.appendingPathComponent("control.json") }
+    /// A second copy of the app, started for testing, can be told to write its details under another name.
+    static var infoURL: URL { AppPaths.support.appendingPathComponent(ProcessInfo.processInfo.environment["MITROLEY_CONTROL"] ?? "control.json") }
 
     init(store: Store) {
         self.store = store

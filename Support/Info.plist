@@ -16,6 +16,8 @@
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSMicrophoneUsageDescription</key><string>mitroley listens when you press the microphone or voice helper button, to turn what you say into text or to talk with the helper.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>mitroley turns what you say into text for the Claude panel.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>mitroley uses your network to share a session with other people on it, or to join one of theirs, when you choose Work Together.</string>
+    <key>NSBonjourServices</key><array><string>_mitroley._tcp</string></array>
     <key>NSHumanReadableCopyright</key><string>Made by Ayan Mitra. © 2026 Ayan Mitra. All rights reserved.</string>
     <key>UTExportedTypeDeclarations</key>
     <array>

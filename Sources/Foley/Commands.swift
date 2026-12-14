@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import Foundation
+import Network
 
 struct CommandError: LocalizedError {
     var message: String
@@ -780,6 +781,26 @@ final class Commands {
             return CommandResult(json: ["sent": sent.map { m -> [String: Any] in var m = m; if m["role"] as? String == "system" { m["content"] = String((m["content"] as? String ?? "").prefix(40)) }; return m },
                                         "answer": answer, "tools": tools.count, "first_tool": ((tools.first?["function"] as? [String: Any])?["name"] as? String) ?? "",
                                         "first_tool_has_parameters": ((tools.first?["function"] as? [String: Any])?["parameters"] as? [String: Any]) != nil])
+        case "debug_live":
+            // Not listed as a tool: drives a shared session, for tests.
+            let live = store.live
+            switch a.str("action") ?? "status" {
+            case "share": live.share()
+            case "join":
+                let port = NWEndpoint.Port(rawValue: UInt16(a.num("port") ?? 0)) ?? .any
+                live.join(.hostPort(host: NWEndpoint.Host(a.str("host") ?? "127.0.0.1"), port: port), code: a.str("code") ?? "")
+            case "join_found":
+                live.look()
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if let f = live.found.first { live.join(f.endpoint, code: a.str("code") ?? "") }
+            case "stop": live.stop()
+            case "panel": store.showLive.toggle()
+            case "undo": store.undo()
+            case "redo": store.redo()
+            case "point": live.locate = { a.num("time") }
+            default: break
+            }
+            return CommandResult(json: live.report())
         case "debug_agents":
             // Not listed as a tool: which Claude conversations the open session has.
             return CommandResult(json: ["session": store.project.name, "agents": store.agents.map { "\($0.name) \($0.id.uuidString.prefix(8)) entries:\($0.entries.count) running:\($0.running)" }])

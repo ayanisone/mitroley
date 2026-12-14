@@ -173,6 +173,15 @@ final class Store {
 
     @ObservationIgnored private var undoStack: [Project] = []
     @ObservationIgnored private var redoStack: [Project] = []
+    /// For each step kept for undo and redo: how much of other people's work in a shared session it already holds.
+    @ObservationIgnored private var undoMarks: [Int] = []
+    @ObservationIgnored private var redoMarks: [Int] = []
+    /// Working on this session with other people, live. Off until asked for.
+    @ObservationIgnored lazy var live = LiveSession(store: self)
+    /// The Work Together panel is open.
+    var showLive = false
+    /// A change from someone else is being put in: not to be sent back to them.
+    @ObservationIgnored private var takingRemote = false
     @ObservationIgnored private var saveWork: DispatchWorkItem?
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var audition: AVAudioPlayer?
@@ -220,31 +229,60 @@ final class Store {
 
     private func pushUndo() {
         undoStack.append(project)
-        if undoStack.count > 120 { undoStack.removeFirst() }
-        redoStack = []
+        undoMarks.append(live.mark)
+        if undoStack.count > 120 { undoStack.removeFirst(); undoMarks.removeFirst() }
+        redoStack = []; redoMarks = []
         canUndo = true
         canRedo = false
     }
 
+    /// In a shared session a step back takes back only your own change: what the others did since is kept.
     func undo() {
-        guard let p = undoStack.popLast() else { return }
-        redoStack.append(project)
-        project = p
+        guard let p = undoStack.popLast(), let mark = undoMarks.popLast() else { return }
+        redoStack.append(project); redoMarks.append(live.mark)
+        project = live.caughtUp(p, from: mark)
         canUndo = !undoStack.isEmpty
         canRedo = true
         changed()
     }
 
     func redo() {
-        guard let p = redoStack.popLast() else { return }
-        undoStack.append(project)
-        project = p
+        guard let p = redoStack.popLast(), let mark = redoMarks.popLast() else { return }
+        undoStack.append(project); undoMarks.append(live.mark)
+        project = live.caughtUp(p, from: mark)
         canUndo = true
         canRedo = !redoStack.isEmpty
         changed()
     }
 
+    /// Puts in the session as someone else in a shared session has changed it. Not a step for undo, and not sent back.
+    func takeRemote(_ p: Project) {
+        var p = p
+        // Each person keeps their own loop and their own links to other cuts.
+        p.loopStart = project.loopStart; p.loopEnd = project.loopEnd
+        p.previousVersion = project.previousVersion; p.nextVersion = project.nextVersion
+        guard p != project else { return }
+        takingRemote = true
+        project = p
+        changed()
+        takingRemote = false
+    }
+
+    /// A sound or the film has arrived from someone in a shared session: start using it.
+    func mediaArrived(video: Bool) {
+        if video {
+            player.loadVideo(videoURL)
+            filmstrip = []
+            loadFilmstrip()
+        }
+        player.sync(project, resolve: { [folder] in Store.url(for: $0, in: folder) })
+        mediaStamp += 1
+    }
+    /// Counts sounds arriving from a shared session, so clips drawn before their sound came are drawn again.
+    var mediaStamp = 0
+
     private func changed() {
+        if !takingRemote { live.localChanged() }
         // The engine is about to be rebuilt (a track, space or plug-in came or went): keep what the open plug-ins are set to.
         if MixGraph.signature(project) != player.graph.signature {
             capturePluginStates()
@@ -281,12 +319,25 @@ final class Store {
     // MARK: Files
 
     nonisolated static func url(for take: Take, in folder: URL) -> URL {
-        take.file.hasPrefix("/") ? URL(fileURLWithPath: take.file) : folder.appendingPathComponent(take.file)
+        locate(take.file, in: folder)
+    }
+    /// Where a file the session names is on this Mac. A file named by its full path on someone else's Mac, in a shared
+    /// session, is kept in the session's Shared folder once it has been sent over.
+    nonisolated static func locate(_ path: String, in folder: URL) -> URL {
+        guard path.hasPrefix("/") else { return folder.appendingPathComponent(path) }
+        if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+        let kept = sharedCopy(of: path, in: folder)
+        return FileManager.default.fileExists(atPath: kept.path) ? kept : URL(fileURLWithPath: path)
+    }
+    nonisolated static func sharedCopy(of path: String, in folder: URL) -> URL {
+        var h: UInt64 = 1469598103934665603
+        for b in path.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+        return folder.appendingPathComponent("Shared", isDirectory: true).appendingPathComponent(String(h, radix: 36) + "-" + (path as NSString).lastPathComponent)
     }
     func url(for take: Take) -> URL { Store.url(for: take, in: folder) }
     var videoURL: URL? {
         guard let v = project.video else { return nil }
-        return v.path.hasPrefix("/") ? URL(fileURLWithPath: v.path) : folder.appendingPathComponent(v.path)
+        return Store.locate(v.path, in: folder)
     }
     func subfolder(_ name: String) -> URL {
         let u = folder.appendingPathComponent(name, isDirectory: true)
@@ -387,8 +438,9 @@ final class Store {
 
     private func reset() {
         if !tabs.contains(where: { $0.standardizedFileURL == folder.standardizedFileURL }) { tabs.append(folder) }
-        undoStack = []; redoStack = []
+        undoStack = []; redoStack = []; undoMarks = []; redoMarks = []
         canUndo = false; canRedo = false
+        live.sessionChanged()
         selection = .none
         filmstrip = []
         UserDefaults.standard.set(folder.path, forKey: "lastProject")

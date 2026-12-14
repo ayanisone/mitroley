@@ -259,6 +259,8 @@ struct TimelineHost: NSViewRepresentable {
         /// One bar from the top of the ruler to the bottom of the lanes, on the scroll view itself, where SwiftUI never
         /// lays anything out. Moved by hand when the film plays or the timeline scrolls.
         let bar = PlayheadBar(handle: true)
+        /// The pointers of the other people in a shared session, by who they are.
+        var pointers: [String: LivePointer] = [:]
 
         /// Puts the playhead where the film is, and asks to be told when that changes.
         @MainActor func follow() {
@@ -272,6 +274,22 @@ struct TimelineHost: NSViewRepresentable {
             bar.tint(NSColor(Theme.accent).cgColor)
             bar.isHidden = store.zoomLive.active || x < Metrics.header || x > v.bounds.width
             bar.frame = NSRect(x: x, y: 0, width: 1.5, height: v.bounds.height)
+            // Everyone else in a shared session: a line where their pointer is.
+            let people = store.live.people
+            for (id, p) in pointers where !people.contains(where: { $0.id == id }) { p.removeFromSuperview(); pointers[id] = nil }
+            for person in people {
+                let p = pointers[person.id] ?? {
+                    let made = LivePointer()
+                    v.addSubview(made, positioned: .above, relativeTo: nil)
+                    pointers[person.id] = made
+                    return made
+                }()
+                guard let t = person.time else { p.isHidden = true; continue }
+                let px = Metrics.header + 1 + CGFloat(t * pps) - v.contentView.bounds.origin.x
+                p.show(person.name, color: NSColor(LiveTint.color(person.tint)).cgColor)
+                p.isHidden = store.zoomLive.active || px < Metrics.header || px > v.bounds.width
+                p.frame = NSRect(x: px, y: 0, width: 1.5, height: v.bounds.height)
+            }
             CATransaction.commit()
         }
 
@@ -399,6 +417,13 @@ struct TimelineHost: NSViewRepresentable {
             for delay in [0, 0.06, 0.15, 0.3] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { c?.stale = true; c?.layout() }
             }
+        }
+        // Where this Mac's pointer is on the timeline, for the others in a shared session to see.
+        store.live.locate = { [weak c] in
+            guard let c, let v = c.view, let w = v.window, w.isKeyWindow, c.pps > 0 else { return nil }
+            let p = v.convert(w.mouseLocationOutsideOfEventStream, from: nil)
+            guard v.bounds.contains(p), p.x > Metrics.header + 1 else { return nil }
+            return max(0, Double(p.x - Metrics.header - 1 + v.contentView.bounds.origin.x) / c.pps)
         }
         DispatchQueue.main.async { v.addSubview(c.bar, positioned: .above, relativeTo: nil); c.layout(); c.follow() }
         return v
