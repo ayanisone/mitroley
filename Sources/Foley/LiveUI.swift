@@ -19,12 +19,13 @@ struct LiveButton: View {
         @Bindable var store = store
         let live = store.live
         let open = $store.showLive
+        // A plain symbol, like the buttons beside it: the toolbar gives those their size, weight and colour itself.
         Button { store.showLive.toggle() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: live.on ? "person.2.fill" : "person.2")
-                if live.on, !live.people.isEmpty { Text("\(live.people.count + 1)").font(.system(size: 11, weight: .semibold)).monospacedDigit() }
+            if live.on {
+                Image(systemName: "person.2.fill").foregroundStyle(Theme.accent)
+            } else {
+                Image(systemName: "person.2")
             }
-            .foregroundStyle(live.on ? Theme.accent : Color.primary)
         }
         .hint(live.on ? "Shared session: see who is here, or stop" : "Work together: share this session with people on your network, or join theirs")
         .popover(isPresented: open, arrowEdge: .bottom) { LivePanel(open: open).environment(store) }
