@@ -143,12 +143,12 @@ enum LivePatch {
 
 // MARK: The line between two copies
 
-/// One connection. Messages are sent ahead of files, so a long file never holds up an edit.
+/// One other copy in the session. Messages are sent ahead of files, so a long file never holds up an edit.
 @MainActor
 final class LiveLink {
     struct Incoming { let file: String; let temp: URL; let handle: FileHandle; let size: Int; var got = 0 }
 
-    let conn: NWConnection
+    let wire: LiveWire
     var id = ""
     var name = ""
     var tint = 0
@@ -157,29 +157,20 @@ final class LiveLink {
     var onReady: (() -> Void)?
     var onMessage: (([String: Any]) -> Void)?
     var onChunk: ((UInt32, Data) -> Void)?
-    var onClose: ((NWError?) -> Void)?
+    var onClose: ((LiveEnd?) -> Void)?
 
-    private var urgent: [Data] = []
+    private var urgent: [(UInt8, Data)] = []
     private var files: [(FileHandle, UInt32)] = []
     private var busy = false
     private var closed = false
-    private var buffer = Data()
 
-    init(_ conn: NWConnection) { self.conn = conn }
+    init(_ wire: LiveWire) { self.wire = wire }
 
     func start() {
-        conn.stateUpdateHandler = { [weak self] state in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                switch state {
-                case .ready: self.onReady?(); self.read()
-                case .failed(let e), .waiting(let e): self.finish(e)
-                case .cancelled: self.finish(nil)
-                default: break
-                }
-            }
-        }
-        conn.start(queue: .main)
+        wire.onOpen = { [weak self] in self?.onReady?() }
+        wire.onFrame = { [weak self] kind, payload in self?.got(kind, payload) }
+        wire.onEnd = { [weak self] why in self?.finish(why) }
+        wire.open()
     }
 
     func close() {
@@ -188,27 +179,19 @@ final class LiveLink {
         onClose = nil
         for i in incoming.values { try? i.handle.close(); try? FileManager.default.removeItem(at: i.temp) }
         for f in files { try? f.0.close() }
-        conn.cancel()
+        wire.shut()
     }
 
-    private func finish(_ error: NWError?) {
+    private func finish(_ why: LiveEnd?) {
         guard !closed else { return }
         let tell = onClose
         close()
-        tell?(error)
-    }
-
-    private static func frame(_ kind: UInt8, _ payload: Data) -> Data {
-        var d = Data([kind])
-        var n = UInt32(payload.count).bigEndian
-        withUnsafeBytes(of: &n) { d.append(contentsOf: $0) }
-        d.append(payload)
-        return d
+        tell?(why)
     }
 
     func send(_ message: [String: Any]) {
         guard !closed, let d = try? JSONSerialization.data(withJSONObject: message) else { return }
-        urgent.append(Self.frame(0, d))
+        urgent.append((0, d))
         pump()
     }
 
@@ -221,7 +204,7 @@ final class LiveLink {
 
     private func pump() {
         guard !busy, !closed else { return }
-        let out: Data
+        let out: (UInt8, Data)
         if !urgent.isEmpty {
             out = urgent.removeFirst()
         } else if let (h, n) = files.first {
@@ -230,49 +213,28 @@ final class LiveLink {
                 var be = n.bigEndian
                 withUnsafeBytes(of: &be) { p.append(contentsOf: $0) }
                 p.append(piece)
-                out = Self.frame(1, p)
+                out = (1, p)
             } else {
                 try? h.close()
                 files.removeFirst()
-                out = Self.frame(0, (try? JSONSerialization.data(withJSONObject: ["t": "done", "n": Int(n)])) ?? Data())
+                out = (0, (try? JSONSerialization.data(withJSONObject: ["t": "done", "n": Int(n)])) ?? Data())
             }
         } else { return }
         busy = true
-        conn.send(content: out, completion: .contentProcessed { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.busy = false
-                self?.pump()
-            }
-        })
-    }
-
-    private func read() {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, done, error in
-            MainActor.assumeIsolated {
-                guard let self, !self.closed else { return }
-                if let data, !data.isEmpty { self.buffer.append(data); self.parse() }
-                if done || error != nil { self.finish(error); return }
-                self.read()
-            }
+        wire.send(out.0, out.1) { [weak self] in
+            self?.busy = false
+            self?.pump()
         }
     }
 
-    private func parse() {
-        while !closed, buffer.count >= 5 {
-            let s = buffer.startIndex
-            let kind = buffer[s]
-            let length = Int(buffer[s + 1]) << 24 | Int(buffer[s + 2]) << 16 | Int(buffer[s + 3]) << 8 | Int(buffer[s + 4])
-            guard length <= 96 << 20 else { finish(nil); return }
-            guard buffer.count >= 5 + length else { return }
-            let payload = Data(buffer[(s + 5)..<(s + 5 + length)])
-            buffer = Data(buffer[(s + 5 + length)...])
-            if kind == 0 {
-                if let m = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] { onMessage?(m) }
-            } else if kind == 1, payload.count >= 4 {
-                let p = payload.startIndex
-                let n = UInt32(payload[p]) << 24 | UInt32(payload[p + 1]) << 16 | UInt32(payload[p + 2]) << 8 | UInt32(payload[p + 3])
-                onChunk?(n, Data(payload[(p + 4)...]))
-            }
+    private func got(_ kind: UInt8, _ payload: Data) {
+        guard !closed else { return }
+        if kind == 0 {
+            if let m = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] { onMessage?(m) }
+        } else if kind == 1, payload.count >= 4 {
+            let p = payload.startIndex
+            let n = UInt32(payload[p]) << 24 | UInt32(payload[p + 1]) << 16 | UInt32(payload[p + 2]) << 8 | UInt32(payload[p + 3])
+            onChunk?(n, Data(payload[(p + 4)...]))
         }
     }
 }
@@ -311,6 +273,14 @@ final class LiveSession {
     private(set) var found: [Found] = []
     private(set) var port: UInt16 = 0
     var problem: String?
+    /// The code that lets people on other networks join, through the relay. Empty when there is no relay.
+    private(set) var invite = ""
+    private(set) var relayProblem: String?
+    /// The relay server's address: what lets people on different networks work together.
+    var relay: String {
+        get { UserDefaults.standard.string(forKey: "liveRelay") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "liveRelay") }
+    }
 
     var on: Bool { role != .off }
     var myName: String {
@@ -323,6 +293,7 @@ final class LiveSession {
     @ObservationIgnored private unowned let store: Store
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var browser: NWBrowser?
+    @ObservationIgnored private var hub: RelayHub?
     @ObservationIgnored private var links: [LiveLink] = []       // sharing: everyone who joined. Joined: the one sharing.
     @ObservationIgnored private var waiting: [LiveLink] = []     // connected, not yet said who they are
     @ObservationIgnored private var me = "host"
@@ -420,7 +391,39 @@ final class LiveSession {
         inSession = true
         strangers = 0
         begin()
+        reach(tries: 0)
     }
+
+    /// Opens the session to people on other networks, when a relay server is set.
+    private func reach(tries: Int) {
+        hub?.shut(); hub = nil
+        invite = ""
+        relayProblem = nil
+        guard role == .host, !relay.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let letters = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
+        func some(_ n: Int) -> String { String((0..<n).map { _ in letters[Int.random(in: 0..<letters.count)] }) }
+        let room = some(4), secret = some(8)
+        guard let url = RelaySocket.address(relay, path: "/host/" + room) else { relayProblem = "That relay address cannot be used. It should look like relay.example.com or wss://relay.example.com."; return }
+        let h = RelayHub(url, key: LiveSeal.key(secret: secret, room: room))
+        h.onReady = { [weak self, weak h] in
+            guard let self, self.hub === h else { return }
+            self.invite = room + "-" + secret.prefix(4) + "-" + secret.suffix(4)
+        }
+        h.onGuest = { [weak self] wire in self?.admit(wire) }
+        h.onEnd = { [weak self, weak h] why in
+            guard let self, self.hub === h else { return }
+            self.hub = nil
+            self.invite = ""
+            // The name picked for the session at the relay is in use: pick another.
+            if why == .taken, tries < 4 { self.reach(tries: tries + 1); return }
+            self.relayProblem = why == .full ? "The relay server is busy. People on this network can still join." : "The relay server could not be reached, so only people on this network can join."
+        }
+        hub = h
+        h.open()
+    }
+
+    /// The whole invite to send someone: where the relay is and the session's code, in one line to paste.
+    var fullInvite: String { invite.isEmpty ? "" : relay.trimmingCharacters(in: .whitespaces) + "#" + invite }
 
     /// Joins a session someone on the network is sharing.
     func join(_ endpoint: NWEndpoint, code: String) {
@@ -428,7 +431,39 @@ final class LiveSession {
         problem = nil
         let typed = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard typed.count == 6 else { problem = "The code is six letters and numbers."; return }
-        let link = LiveLink(NWConnection(to: endpoint, using: Self.parameters(typed)))
+        enter(StreamWire(NWConnection(to: endpoint, using: Self.parameters(typed))), far: false)
+    }
+
+    /// The parts of an invite: the relay it goes through (when the invite names one), the session's name at the relay, and the secret.
+    static func parts(of invite: String) -> (relay: String?, room: String, secret: String)? {
+        var text = invite.trimmingCharacters(in: .whitespacesAndNewlines)
+        var relay: String?
+        if let hash = text.lastIndex(of: "#") {
+            relay = String(text[..<hash])
+            text = String(text[text.index(after: hash)...])
+        }
+        let code = text.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard code.count == 12 else { return nil }
+        return (relay.flatMap { $0.isEmpty ? nil : $0 }, String(code.prefix(4)), String(code.suffix(8)))
+    }
+
+    /// Whether what was typed is an invite to a session on another network (and not a six-character code for this one).
+    static func isInvite(_ text: String) -> Bool { parts(of: text) != nil }
+
+    /// Joins a session on another network, through the relay, with the invite its owner sent.
+    func join(invite: String) {
+        guard role == .off else { return }
+        problem = nil
+        guard let p = Self.parts(of: invite) else { problem = "An invite is twelve letters and numbers, like ABCD-EFGH-JKMN."; return }
+        guard let url = RelaySocket.address(p.relay ?? relay, path: "/join/" + p.room) else {
+            problem = "This invite does not say which relay server it goes through. Ask for the full invite, or put the relay's address in below."
+            return
+        }
+        enter(GuestRelayWire(url, key: LiveSeal.key(secret: p.secret, room: p.room)), far: true)
+    }
+
+    private func enter(_ wire: LiveWire, far: Bool) {
+        let link = LiveLink(wire)
         role = .guest
         connecting = true
         inSession = false
@@ -439,18 +474,18 @@ final class LiveSession {
         }
         link.onMessage = { [weak self, weak link] m in if let self, let link { self.got(m, from: link) } }
         link.onChunk = { [weak self, weak link] n, d in if let self, let link { self.piece(n, d, from: link) } }
-        link.onClose = { [weak self] error in
+        link.onClose = { [weak self] why in
             guard let self else { return }
             let was = self.inSession
             self.end()
-            if was { self.store.say("The shared session ended. Your copy of it is kept.") } else if self.problem == nil { self.problem = Self.why(error) }
+            if was { self.store.say("The shared session ended. Your copy of it is kept.") } else if self.problem == nil { self.problem = Self.why(why, far: far) }
         }
         link.start()
         // A wrong code or a Mac that cannot be reached does not always say so.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self, weak link] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 14) { [weak self, weak link] in
             guard let self, let link, self.links.first === link, self.connecting else { return }
             self.end()
-            self.problem = Self.unreachable
+            self.problem = Self.why(far ? .noRelay : .unreachable, far: far)
         }
         begin()
     }
@@ -458,13 +493,14 @@ final class LiveSession {
     static let unreachable = "This Mac found the session but could not reach the Mac sharing it. Either that Mac's firewall is not letting mitroley accept connections (System Settings, Network, Firewall), or this Wi-Fi keeps devices apart, as many office and guest networks do. Try a phone hotspot or another network."
 
     /// Why joining failed, in words: a wrong code and a Mac that cannot be reached are different problems.
-    private static func why(_ error: NWError?) -> String {
-        switch error {
-        case .tls: return "That code was not accepted. Check it with the person sharing: it is six letters and numbers."
-        case .posix(let c) where c == .ECONNREFUSED: return "The session is no longer being shared. Ask the person sharing to start again."
-        case .posix(let c) where [.ETIMEDOUT, .EHOSTUNREACH, .ENETUNREACH, .EHOSTDOWN, .ENETDOWN].contains(c): return unreachable
-        case .dns: return "The Mac sharing the session could not be found on this network any more."
-        default: return "Could not join. Check the code, and that both Macs are on the same network."
+    private static func why(_ end: LiveEnd?, far: Bool) -> String {
+        switch end {
+        case .wrongCode: return far ? "That invite was not accepted. Check it with the person sharing." : "That code was not accepted. Check it with the person sharing: it is six letters and numbers."
+        case .gone, .hostEnded: return "That session is not being shared any more. Ask the person sharing to start again and send the new " + (far ? "invite." : "code.")
+        case .unreachable: return unreachable
+        case .noRelay: return "The relay server could not be reached. Check its address and that this Mac is online."
+        case .full: return "That session is full, or the relay server is busy. Try again in a moment."
+        default: return far ? "Could not join. Check the invite and that this Mac is online." : "Could not join. Check the code, and that both Macs are on the same network."
         }
     }
 
@@ -484,6 +520,8 @@ final class LiveSession {
         for l in links + waiting where l.onClose != nil { l.close() }
         links = []; waiting = []
         listener?.cancel(); listener = nil
+        hub?.shut(); hub = nil
+        invite = ""; relayProblem = nil
         timer?.invalidate(); timer = nil
         work?.cancel(); work = nil
         role = .off
@@ -594,9 +632,12 @@ final class LiveSession {
 
     // MARK: People
 
-    private func accept(_ conn: NWConnection) {
-        guard role == .host, links.count + waiting.count < 12 else { conn.cancel(); return }
-        let link = LiveLink(conn)
+    private func accept(_ conn: NWConnection) { admit(StreamWire(conn)) }
+
+    /// Someone has connected, on this network or through the relay. They are let in once they say who they are.
+    private func admit(_ wire: LiveWire) {
+        guard role == .host, links.count + waiting.count < 12 else { wire.shut(); return }
+        let link = LiveLink(wire)
         waiting.append(link)
         link.onMessage = { [weak self, weak link] m in if let self, let link { self.got(m, from: link) } }
         link.onChunk = { [weak self, weak link] n, d in if let self, let link { self.piece(n, d, from: link) } }
@@ -845,7 +886,7 @@ final class LiveSession {
         return ["compare_ms": (cost * 100).rounded() / 100, "role": role == .off ? "off" : role == .host ? "host" : "guest", "in_session": inSession, "connecting": connecting, "code": code, "port": Int(port),
          "people": people.map { ["name": $0.name, "tint": $0.tint, "time": $0.time ?? -1] as [String: Any] },
          "fingerprint": LivePatch.fingerprint(LivePatch.tree(store.project)), "agreed": LivePatch.fingerprint(base),
-         "missing": missing(), "fetching": fetching ?? "", "problem": problem ?? "", "found": found.map(\.name),
+         "missing": missing(), "fetching": fetching ?? "", "problem": problem ?? "", "invite": fullInvite, "relay_problem": relayProblem ?? "", "found": found.map(\.name),
          "tracks": store.project.tracks.count, "clips": store.project.tracks.reduce(0) { $0 + $1.clips.count }, "folder": store.folder.path]
     }
 }

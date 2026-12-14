@@ -38,6 +38,8 @@ struct LivePanel: View {
     @State private var name = ""
     @State private var code = ""
     @State private var picked: LiveSession.Found?
+    @State private var invite = ""
+    @State private var relay = ""
 
     var body: some View {
         let live = store.live
@@ -50,7 +52,7 @@ struct LivePanel: View {
         }
         .padding(16)
         .frame(width: 320)
-        .onAppear { name = live.myName; if live.role == .off { live.look() } }
+        .onAppear { name = live.myName; relay = live.relay; if live.role == .off { live.look() } }
         .onDisappear { live.stopLooking() }
     }
 
@@ -95,6 +97,21 @@ struct LivePanel: View {
             Text("Ask the person sharing for their six-character code. The session opens as a copy of its own here; nothing already on this Mac is changed.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
         }
+        Divider().opacity(0.4)
+        Text("FROM ANOTHER NETWORK").font(.system(size: 10.5, weight: .semibold)).kerning(0.8).foregroundStyle(Theme.tertiary)
+        HStack(spacing: 8) {
+            TextField("Paste an invite", text: $invite).textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .onSubmit { live.join(invite: invite) }
+            Button("Join") { live.join(invite: invite) }.buttonStyle(PillButtonStyle(prominent: true))
+                .disabled(!LiveSession.isInvite(invite))
+        }
+        HStack(spacing: 8) {
+            Text("Relay server").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            TextField("relay.example.com", text: $relay).textFieldStyle(.roundedBorder).font(.system(size: 12))
+                .onChange(of: relay) { _, v in live.relay = v }
+        }
+        Text("A relay server lets people on different networks work together. Set it before you share, and the session gets an invite to send. Edits are locked on each Mac before they leave it, so the relay cannot read them.")
+            .font(.system(size: 11.5)).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
         if let p = live.problem {
             Label(p, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.danger)
                 .fixedSize(horizontal: false, vertical: true)
@@ -121,6 +138,29 @@ struct LivePanel: View {
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         Text("Give this code to the people joining. On their Mac they open Work Together, pick your session and type it. They need to be on the same Wi-Fi or network.")
             .font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+        if !live.invite.isEmpty {
+            Text("FROM ANOTHER NETWORK").font(.system(size: 10.5, weight: .semibold)).kerning(0.8).foregroundStyle(Theme.tertiary)
+            HStack {
+                Text(live.invite).font(.system(size: 15, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(live.fullInvite, forType: .string)
+                    store.say("Invite copied. Send it to the people joining.")
+                } label: { Label("Copy Invite", systemImage: "doc.on.doc").font(.system(size: 11.5, weight: .medium)) }
+                    .buttonStyle(.plain).foregroundStyle(Theme.secondary)
+            }
+            .padding(.horizontal, 12).frame(height: 40)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text("Copy the invite and send it. They paste it under From Another Network. Anyone with the invite can join, so send it only to the people you mean.")
+                .font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if let p = live.relayProblem {
+            Label(p, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if live.relay.isEmpty {
+            Text("Only people on this network can join. To let others in from anywhere, stop sharing, add a relay server and share again.")
+                .font(.system(size: 11.5)).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
+        }
         roster(live)
         Button("Stop Sharing") { live.stop() }.buttonStyle(PillButtonStyle())
         Text("Sharing also stops if you open another session in this window.").font(.system(size: 11.5)).foregroundStyle(Theme.tertiary)

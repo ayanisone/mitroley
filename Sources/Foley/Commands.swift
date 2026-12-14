@@ -794,6 +794,8 @@ final class Commands {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 if let f = live.found.first { live.join(f.endpoint, code: a.str("code") ?? "") }
             case "stop": live.stop()
+            case "relay": live.relay = a.str("url") ?? ""
+            case "join_invite": live.join(invite: a.str("invite") ?? "")
             case "panel": store.showLive.toggle()
             case "undo": store.undo()
             case "redo": store.redo()
