@@ -439,20 +439,33 @@ final class LiveSession {
         }
         link.onMessage = { [weak self, weak link] m in if let self, let link { self.got(m, from: link) } }
         link.onChunk = { [weak self, weak link] n, d in if let self, let link { self.piece(n, d, from: link) } }
-        link.onClose = { [weak self] _ in
+        link.onClose = { [weak self] error in
             guard let self else { return }
             let was = self.inSession
             self.end()
-            if was { self.store.say("The shared session ended. Your copy of it is kept.") } else if self.problem == nil { self.problem = "Could not join. Check the code, and that both Macs are on the same network." }
+            if was { self.store.say("The shared session ended. Your copy of it is kept.") } else if self.problem == nil { self.problem = Self.why(error) }
         }
         link.start()
         // A wrong code or a Mac that cannot be reached does not always say so.
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self, weak link] in
             guard let self, let link, self.links.first === link, self.connecting else { return }
             self.end()
-            self.problem = "Could not join. Check the code, and that both Macs are on the same network."
+            self.problem = Self.unreachable
         }
         begin()
+    }
+
+    static let unreachable = "This Mac found the session but could not reach the Mac sharing it. Either that Mac's firewall is not letting mitroley accept connections (System Settings, Network, Firewall), or this Wi-Fi keeps devices apart, as many office and guest networks do. Try a phone hotspot or another network."
+
+    /// Why joining failed, in words: a wrong code and a Mac that cannot be reached are different problems.
+    private static func why(_ error: NWError?) -> String {
+        switch error {
+        case .tls: return "That code was not accepted. Check it with the person sharing: it is six letters and numbers."
+        case .posix(let c) where c == .ECONNREFUSED: return "The session is no longer being shared. Ask the person sharing to start again."
+        case .posix(let c) where [.ETIMEDOUT, .EHOSTUNREACH, .ENETUNREACH, .EHOSTDOWN, .ENETDOWN].contains(c): return unreachable
+        case .dns: return "The Mac sharing the session could not be found on this network any more."
+        default: return "Could not join. Check the code, and that both Macs are on the same network."
+        }
     }
 
     /// Stops sharing, or leaves the session joined.
