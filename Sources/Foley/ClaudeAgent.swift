@@ -30,7 +30,15 @@ final class AgentState: Identifiable {
         let e = UserDefaults.standard.string(forKey: "claudeEffort") ?? "high"
         return ["low", "medium", "high"].contains(e) ? e : "high"
     }
-    static var model: String { UserDefaults.standard.string(forKey: "claudeModel") ?? "claude-opus-5-5" }
+    /// The Claude models the app offers.
+    nonisolated static let models = [("claude-opus-5-6", "Claude Opus 5.6"), ("claude-sonnet-5-6", "Claude Sonnet 5.6")]
+    static var model: String { UserDefaults.standard.string(forKey: "claudeModel") ?? "claude-opus-5-6" }
+    /// A model picked in an older version is moved to the one that replaced it, so the menus never show a blank choice.
+    nonisolated static func moveOldChoice() {
+        let d = UserDefaults.standard
+        guard let m = d.string(forKey: "claudeModel"), !models.contains(where: { $0.0 == m }) else { return }
+        d.set(m.contains("sonnet") ? "claude-sonnet-5-6" : "claude-opus-5-6", forKey: "claudeModel")
+    }
 
     static let system = """
     You are the sound supervisor inside mitroley, a small Mac app for putting sound effects and ambience to picture. \

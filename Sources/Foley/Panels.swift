@@ -5,7 +5,7 @@ import AppKit
 
 struct ClaudePanel: View {
     @AppStorage("claudeEffort") private var effort = "high"
-    @AppStorage("claudeModel") private var model = "claude-opus-5-5"
+    @AppStorage("claudeModel") private var model = "claude-opus-5-6"
     /// Which assistant answers here, and DeepSeek's model. The same choices as in Settings.
     @AppStorage("assistantBackend") private var assistant = "claude"
     @AppStorage("deepseekModel") private var deepseekModel = ""
@@ -186,7 +186,7 @@ struct ClaudePanel: View {
                                 }
                             } else {
                                 Section("Model") {
-                                    ForEach([("claude-opus-5-5", "Claude Opus 5.5"), ("claude-fable-5-2", "Claude Fable 5.2"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")], id: \.0) { m in
+                                    ForEach(AgentState.models, id: \.0) { m in
                                         // Each agent keeps its own model; the choice is also the starting point for new ones.
                                         Toggle(m.1, isOn: Binding(get: { (agent.model ?? model) == m.0 }, set: { if $0 { agent.model = m.0; model = m.0 } }))
                                     }
@@ -419,7 +419,7 @@ struct SettingsSheet: View {
     @AppStorage("deepseekModel") private var deepseekModel = ""
     @AppStorage("subtitleBy") private var subtitleBy = "claude"
     @State private var checking = false
-    @AppStorage("claudeModel") private var claudeModel = "claude-opus-5-5"
+    @AppStorage("claudeModel") private var claudeModel = "claude-opus-5-6"
     @AppStorage("elevenFormat") private var elevenFormat = "mp3_44100_128"
     @AppStorage("elevenModel") private var elevenModel = "eleven_text_to_sound_v3"
     @AppStorage("elevenMusic") private var elevenMusic = "music_v2_5"
@@ -594,9 +594,7 @@ struct SettingsSheet: View {
                 Text(hint).font(.system(size: 11.5)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Picker("Model", selection: $claudeModel) {
-                Text("Claude Opus 5.5").tag("claude-opus-5-5")
-                Text("Claude Fable 5.2").tag("claude-fable-5-2")
-                Text("Claude Sonnet 5.5").tag("claude-sonnet-5-5")
+                ForEach(AgentState.models, id: \.0) { m in Text(m.1).tag(m.0) }
             }
             SectionTitle("DeepSeek")
             Picker("Assistant", selection: $assistant) {

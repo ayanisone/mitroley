@@ -22,7 +22,7 @@ enum SubtitleMode: String, CaseIterable, Identifiable {
 
 /// Turns lines into Latin letters and English with Claude Sonnet: fast and cheap, and good at Indian languages.
 enum Translator {
-    static let model = "claude-sonnet-5-5"
+    static let model = "claude-sonnet-5-6"
 
     static func annotate(_ lines: [String], language: String?) async throws -> [(roman: String, english: String)] {
         // DeepSeek does this when it is the assistant chosen in Settings, or when it is the only key there is.

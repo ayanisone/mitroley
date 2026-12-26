@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 enum Entry {
     static func main() {
         let args = CommandLine.arguments
+        AgentState.moveOldChoice()
         if let i = args.firstIndex(of: "--selftest"), i + 1 < args.count {
             exit(SelfTest.run(args[i + 1]))
         }
