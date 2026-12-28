@@ -1,0 +1,51 @@
+# Builds momolay on every push to the windows branch and publishes it as a GitHub release (momolay-v0.1.<run>),
+# which the app's updater and windows/tools/install.ps1 pick up. Lives at .github/workflows/momolay.yml in the
+# repository; this copy in windows/tools is the one to edit.
+name: momolay (Windows)
+
+on:
+  push:
+    branches: [windows]
+    paths: ["windows/**", ".github/workflows/momolay.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: momolay-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: FFmpeg (LGPL build, kept on this repository's momolay-deps release)
+        run: >
+          ./tools/get-ffmpeg.ps1
+          -Url "https://github.com/${{ github.repository }}/releases/download/momolay-deps/ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-shared-8.1.zip"
+
+      - name: Configure
+        run: cmake -S . -B b -G "Visual Studio 17 2022" -A x64 "-DMOMOLAY_VERSION=$env:VERSION" "-DMOMOLAY_REPO=${{ github.repository }}"
+
+      - name: Build
+        run: cmake --build b --config Release --target momolay momolay-mcp -- /m
+
+      - name: Package
+        run: ./tools/package.ps1
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "momolay $env:VERSION, built from ${{ github.sha }}.`n`nInstall or update from PowerShell:`n`n``````powershell`n& ([scriptblock]::Create((irm https://raw.githubusercontent.com/${{ github.repository }}/windows/windows/tools/install.ps1)))`n```````n`nAn installed momolay offers this update by itself."
+          gh release create "momolay-v$env:VERSION" dist/momolay-win64.zip dist/momolay-win64.zip.sha256 `
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "momolay $env:VERSION" --notes $notes

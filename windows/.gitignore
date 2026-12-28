@@ -1,0 +1,11 @@
+build/
+build-*/
+b/
+*.user
+.vs/
+testdata/
+shots/
+third_party/ffmpeg/
+*.log
+testsession/
+dist/
